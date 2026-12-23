@@ -1,5 +1,57 @@
 # Robotics Lab — Feature & Performance Notebook
 
+## 2026-12-23 — BARE PROMPT: does it need the coaching, or just a spec sheet?
+**Mason's question:** why give it a brief at all — drop the situational commentary
+and just tell it about the body it is piloting. THINK_PROMPT was ~2,400 words and
+most of it was advice earned from logged failures against gpt-4.1-class models in
+Aug/Sep: scan discipline, contact-escape recipe, candidate doctrine, opportunism
+override, mission sizing law, plus code-written mirrors (PHANTOM SUSPECT,
+STATIONARY, REPEATING, consecutive-rejection nudges, and a watchdog that parsed
+the goal text for a colour and told it to answer now).
+
+**Built as an A/B, not a replacement.** `THINK_PROMPT_BARE` contains only: what
+the rover is, what its instruments mean, what each action physically does, and
+the reply contract. No strategy, no doctrine, no mirrors, no env description.
+`situation()` is gated too — in bare mode it emits hard physics (contact, stuck,
+closing obstacle, spin, collisions) and none of the interpretation. Selectable in
+the UI; `prompt_mode` and `prompt_chars` go into every think record, so the two
+arms are comparable on the same randomised world. The scaffolded arm stays the
+default, because it is the one the September win was measured on.
+
+**Observed (one synthetic think: blue block ahead at 620mm, number NOT on the
+visible face — the exact situation the scaffolding was built for):**
+
+| model | prompt | cost | latency | action chosen |
+|---|---|---|---|---|
+| gpt-4.1 | full | $0.00079 | 3029ms | *(no action emitted)* |
+| gpt-4.1 | bare | $0.00041 | 1883ms | `move 470` |
+| gpt-5.6-luna | full | $0.00079 | 3280ms | `follow_waypoints` 4-point arc |
+| gpt-5.6-luna | bare | $0.00042 | 2296ms | `turn 90` |
+| gpt-6-luna | full | $0.00074 | 2156ms | `turn 65` |
+| gpt-6-luna | bare | $0.00043 | 2010ms | `turn 25` |
+
+- **Bare roughly halves cost (~47%) and cuts latency**, as expected from dropping
+  ~1,700 words of context per call at 0.3Hz.
+- **But on this probe it degraded the choice.** In bare mode all three models
+  reached for an in-place rotation to see a different face of the block. Turning
+  in place cannot reveal another face — you have to translate around the object.
+  The only reply that actually solved the geometry was luna under the FULL
+  prompt, and the full prompt is the one still carrying "plotting a path is your
+  strongest tool" and the MANDATORY-use-follow_waypoints-for-circling line.
+- gpt-4.1 under the full prompt emitted **no action at all**, for the second time
+  today on this payload. Reproducible, and worth a look on its own.
+- **Caveat that matters:** this is ONE step, not a run. A rover that turns
+  uselessly gets an event saying nothing changed and may well recover on the next
+  think. Single-step probes cannot see recovery, and the whole lesson of this lab
+  is that behaviour over a horizon is not predictable from one reply. The real
+  test is an end-to-end run per arm on the same seed.
+
+**Also fixed en route:** THINK_PROMPT contradicted itself on bearing sign —
+ORIENTATION said "POSITIVE = to your RIGHT" while the LANDMARKS line said
+"positive = left". Design law 5 says right. This is exactly the produce/consume
+sign asymmetry that misplaced every landmark back in September, sitting in the
+prompt the whole time.
+
 ## 2026-12-23 — SURVEY MODE: the count is the secret (Mason's design)
 **Mason's framing:** the colour in the brief is a reasonable hint — it names the
 object, which IS the task. What must never be stated is anything the rover could

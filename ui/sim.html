@@ -145,6 +145,13 @@
         <option value="gpt-4o-mini">gpt-4o-mini (0/10 digits — avoid)</option>
       </select>
     </div>
+    <div style="display:flex; gap:6px; align-items:center; margin-bottom:8px">
+      <span style="font-size:10px; text-transform:uppercase; letter-spacing:.08em; color:#6b7a8d">prompt</span>
+      <select id="promptmode" title="full = the scaffolding earned from logged failures; bare = body spec only, the model works out the rest" style="flex:1; background:#0d1116; color:#dfe7f0; border:1px solid rgba(255,255,255,.12); border-radius:6px; padding:4px; font-size:11px">
+        <option value="full">full — scaffolded (baseline)</option>
+        <option value="bare">bare — body spec only</option>
+      </select>
+    </div>
     <button id="auto" class="primary">▶ Start autopilot</button>
     <button id="reset">↺ Reset car</button>
     <div id="llmstat" style="font-size:10.5px;color:#5f7188;margin-top:6px"></div>
@@ -263,6 +270,11 @@ const obstacles = [];
 let worldGroup = null, blockMeshes = [], envDesc = '', currentMap = 'arena';
 let mapSpawn = {x:0, y:0};
 let secretTruth = null, secretSigns = [], secretMode = 'hunt';
+// 'full' = the scaffolded prompt earned from Aug/Sep 2026 failures.
+// 'bare'  = body spec only: what the rover is, what its instruments mean, what
+//           each action does. No strategy, no doctrine, no mirrors.
+// Declared up here, before anything reads it (this file's TDZ trap is real).
+let promptMode = 'full';
 
 function addBox(x,y,w,d,h,color,mat){
   const m = new THREE.Mesh(new THREE.BoxGeometry(w,d,h),
@@ -1335,6 +1347,11 @@ function tevent(type, detail){
 
 // code-assessed situation headline: salient, deterministic, can't hallucinate
 function situation(){
+  // In BARE mode the rover gets hard physics only. Everything below guarded by
+  // `editorial` is this code interpreting the situation FOR the model — telling it
+  // an approach is not working, that a label is a phantom, that it should answer
+  // now. That is the scaffolding under test, so the bare arm does without it.
+  const editorial = promptMode !== 'bare';
   const parts = [];
   const front = noseUS(0);
   if(colliding) parts.push("IN CONTACT with an obstacle RIGHT NOW");
@@ -1345,7 +1362,7 @@ function situation(){
   const rm = recentMotion();
   if(rm.rotated_deg_15s > 360 && rm.advanced_mm_15s < 150)
     parts.push(`SPINNING IN PLACE (${rm.rotated_deg_15s} deg rotated, only ${rm.advanced_mm_15s}mm net movement)`);
-  if(rejectStreak >= 3) parts.push(`${rejectStreak} CONSECUTIVE PATH REJECTIONS: per your own map, the route you keep attempting may be impassable — reconsider the approach entirely (different side, farther vantage, or observe from where a path CAN reach)`);
+  if(rejectStreak >= 3) editorial && parts.push(`${rejectStreak} CONSECUTIVE PATH REJECTIONS: per your own map, the route you keep attempting may be impassable — reconsider the approach entirely (different side, farther vantage, or observe from where a path CAN reach)`);
   for(const k of landmarkMap){
     const dk = Math.hypot(k.x-state.x, k.y-state.y);
     if(dk > 700) continue;
@@ -1353,13 +1370,13 @@ function situation(){
     for(const c of occupancy.values())
       if(Math.hypot(c.x-k.x, c.y-k.y) < 300){ clusterNear = true; break; }
     const seen = seenCells.has(Math.round(k.x/SEEN_CELL)+","+Math.round(k.y/SEEN_CELL));
-    if(!clusterNear && seen){
+    if(!clusterNear && seen && editorial){
       parts.push(`PHANTOM SUSPECT: your map places "${k.label}" only ${Math.round(dk)}mm away, but that spot is OBSERVED-EMPTY (no geometry there) — the label is misplaced; forget it or re-report it where it actually is`);
       break;
     }
   }
   const lastMove = trail.length ? trail[trail.length-1][2] : null;
-  if(lastMove && performance.now()-lastMove > 40000)
+  if(lastMove && performance.now()-lastMove > 40000 && editorial)
     parts.push(`STATIONARY ${Math.round((performance.now()-lastMove)/1000)}s: you have not relocated — from a fixed spot, nothing new will ever enter view`);
   // trail-crossing mirror: factual, ontology-free — "you stood here before"
   const oldCross = trail.find(pt => pt[2] && performance.now()-pt[2] > 45000 &&
@@ -1367,9 +1384,9 @@ function situation(){
   if(oldCross) parts.push(`TRAIL CROSSING: you last stood within 300mm of this spot ~${Math.round((performance.now()-oldCross[2])/1000)}s ago`);
   const recentHits = thinkerEvents.filter(e => e.type==='collision' && performance.now()-e.t < 20000).length;
   if(recentHits) parts.push(`${recentHits} collision(s) in the last 20s`);
-  if(sgRepeat >= 3) parts.push(`REPEATING YOURSELF: same subgoal ${sgRepeat+1}x with zero progress — this approach is NOT WORKING, do something different`);
+  if(sgRepeat >= 3) editorial && parts.push(`REPEATING YOURSELF: same subgoal ${sgRepeat+1}x with zero progress — this approach is NOT WORKING, do something different`);
   // scene-digit watchdog: its own scene reported a readable digit — don't drive past
-  const goalTxt = document.getElementById('goal').value || '';
+  const goalTxt = editorial ? (document.getElementById('goal').value || '') : '';
   const tgtColor = (goalTxt.match(/the (RED|BLUE|GREEN|YELLOW|PURPLE) block/i)||[])[1];
   if(tgtColor && /\b(digit|number)\s*['"]?\d/i.test(lastScene||''))
     parts.push(`YOUR OWN SCENE READ A DIGIT near the ${tgtColor.toLowerCase()} block — if it is legible, ANSWER NOW (eyes beat theory; do not drive past it)`);
@@ -1489,6 +1506,7 @@ async function thinkOnce(){
         history: subgoalHistory.slice(-5).map(h => ({...h,
           s_ago: Math.round((now - h.t)/1000)})),
         situation: situation(),
+        prompt_mode: promptMode,
         progress: {turned_deg: Math.round(Math.abs(sgTurnAccum*180/Math.PI)),
                    advanced_mm: Math.round(sgDistAccum)},
         events: thinkerEvents.splice(0, thinkerEvents.length).map(e => ({
@@ -1981,6 +1999,15 @@ document.getElementById('savekey').onclick = async ()=>{
   refreshKeyStat();
 };
 refreshKeyStat();
+document.getElementById('promptmode').value = promptMode;
+document.getElementById('promptmode').onchange = e => {
+  promptMode = e.target.value;
+  const el = document.getElementById('huntres');
+  el.textContent = promptMode === 'bare'
+    ? 'BARE prompt — the rover is told what its body is and nothing else'
+    : 'FULL prompt — the scaffolded baseline';
+  el.style.color = promptMode === 'bare' ? '#4ade80' : '#8fa2b8';
+};
 document.getElementById('mapsel').value = currentMap;
 document.getElementById('mapsel').onchange = e => {
   buildWorld(e.target.value);

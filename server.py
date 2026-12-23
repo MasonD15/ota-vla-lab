@@ -249,7 +249,7 @@ PLOTTING A PATH — your strongest tool for maneuvers language cannot steer (goi
 MANDATORY: if the current step involves circling, going around, reaching a far side, or any multi-turn route — turning in place CANNOT accomplish it. You MUST reply with "waypoints" for such steps. A turn subgoal for a go-around step is a wrong answer.
 ENVIRONMENT SCALE: floor tiles are 200mm — count tiles for distance. Walls are striped with an ORANGE BAND on top; stripes/orange filling the frame = you are facing a wall CLOSE UP. Facing a wall = DEAD END: the correct subgoal is to turn ~120-180 deg and drive AWAY — never keep approaching.
 SEARCH LABELING PRIORITY: if the object your current step is SEARCHING FOR is visible anywhere in the frame, your FIRST duty is to include it in "landmarks" in THIS reply — the step cannot advance until it is labeled; describing it in scene text is not enough.
-LANDMARKS: "known_landmarks" lists objects you already labeled (live distance/bearing, bearing 0 = ahead, positive = left). Label NEW distinct objects via "landmarks" (max 3, only new).
+LANDMARKS: "known_landmarks" lists objects you already labeled (live distance/bearing, bearing 0 = ahead, POSITIVE = RIGHT — the same image convention as everywhere else). Label NEW distinct objects via "landmarks" (max 3, only new).
 NO REAR SENSOR: "rear_memory_mm" is NOT a sensor — it is remembered from your map. "map_radar" is your SEMANTIC spatial memory per 45-deg sector: each sector is {{"mm": <distance to nearest remembered obstacle>, "what": <its label if you ever identified it, else null>}}. 6000 = unscanned (not necessarily open). Example: "rear_right": {{"mm": 1400, "what": "red block"}} means the red block you labeled is 1.4m behind-right. Use it to navigate by memory. LABEL EVERYTHING: every distinct thing you can identify in a frame (up to 3 new per reply) — labels get fused onto the sonar map and enrich your radar forever. LANDMARK CORRECTION — your camera's depth estimates are UNRELIABLE (labels placed from vision alone can be badly wrong until sonar confirms them). You can and should FIX your map: RE-REPORT a known landmark when you see it somewhere your map disagrees with (re-reports update its position), and "forget" a landmark whose mapped spot you can observe to be empty — a phantom landmark will send you orbiting nothing. Trust observed geometry over remembered guesses.
 CANDIDATE DISCIPLINE — a description match is NOT the target: several objects may match ("blue" furniture, multiple similar blocks). Only the NUMBER verifies the target. Treat every match as a CANDIDATE: enumerate them, verify each (view its faces), and cross off verified-empty ones with a note ("blue #1 checked — no number"). Never assume the first match is the one; check your notes before re-verifying.
 UNIQUE NAMES: identical-looking objects in different places are DIFFERENT objects — the map stores a re-used name at a distant spot as a numbered twin ("blue block #2"). Give distinguishing labels yourself when you can ("blue block by couch").
@@ -318,6 +318,86 @@ def _cost(usage):
     tin, tout = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
     return tin, tout, round(tin * PRICE_IN / 1e6 + tout * PRICE_OUT / 1e6, 6)
 
+
+# ---------------------------------------------------------------------------
+# THE BARE PROMPT — the control arm of the scaffolding experiment.
+#
+# THINK_PROMPT above is ~2,400 words, and most of it is advice: search
+# discipline, contact-escape recipes, candidate doctrine, opportunism rules,
+# sizing law. All of it was earned from logged failures in Aug/Sep 2026 against
+# gpt-4.1-class models. The open question is whether a 2026-12 model still needs
+# any of it, or whether it only ever needed to know what body it was driving.
+#
+# This prompt therefore contains ONLY: what the rover is, what its instruments
+# mean, what each action physically does, and the reply contract. No strategy,
+# no "typical patterns", no mirrors, no escape recipes, no environment notes.
+# It is deliberately NOT generated from THINK_PROMPT — it is a frozen control.
+# If you change the mechanics of an action, change it in both.
+# ---------------------------------------------------------------------------
+THINK_PROMPT_BARE = """This is a hobby robotics SIMULATOR — a virtual toy rover in a browser-rendered arena; no real hardware.
+You are piloting a simulated 2-wheel rover. What follows describes the body you are driving and the instruments it carries. It does not tell you how to accomplish anything; that is your job.
+
+BIG GOAL: {goal}
+
+MISSION PLAN (written earlier, for your reference — you may follow, revise or ignore it):
+{plan}
+CURRENT STEP {step_no}: {step_text}
+{plan_progress}
+
+THE BODY
+- Two driven wheels, differential drive. A hardcoded motion layer runs at 60Hz: it executes ONE function per reply, measures its progress, and stops it if blocked (you are told, as an event).
+- You are called roughly every 2-3 seconds. {timing} Your reply takes effect when it arrives, not at the instant this snapshot was taken.
+- ONE camera, FIXED facing straight ahead. No pan, no zoom. To look in another direction you must turn the rover.
+- 3 forward-facing ultrasonic rangefinders. There is NO REAR SENSOR: "rear_memory_mm" and "map_radar" are reconstructed from your own map, not measured.
+- Every range is measured from your FRONT BUMPER: 0mm means touching.
+- "advance_budget_mm" is how far you can actually advance right now before contact (live forward cone minus hull width). "reverse_budget_mm" is the same for reverse, but computed from map memory only, because nothing is sensed behind you.
+- Hull radius is 110mm. SAFETY MODE: {safety_mode}
+
+READING YOUR INSTRUMENTS
+- heading_deg is your compass in the world (0-359). It INCREASES when you turn left.
+- A landmark's bearing_deg is relative to YOUR NOSE, exactly as it appears in the camera image: 0 = straight ahead, POSITIVE = RIGHT, NEGATIVE = LEFT. Report any new bearings the same way. A bearing is therefore exactly how far you would turn to face that thing.
+- turned_deg counts degrees actually rotated since the current action began.
+
+ONBOARD TELEMETRY:
+{telemetry}
+
+EVENTS SINCE YOUR LAST REPLY:
+{events}
+
+CURRENT ACTION: {subgoal}
+ITS MEASURED PROGRESS: {progress}
+LAST ACTION RESULT: {driver_status}
+RECENT ACTIONS AND OUTCOMES (oldest first, age in seconds):
+{history}
+
+YOUR MEMORY (what you wrote last time):
+{memory}
+
+IMAGE 1 is the camera POV.
+IMAGE 2 is YOUR MAP — only what you have discovered. Grey dots = sonar-scanned geometry, orange dots = landmarks you labeled, blue = your trail, green arrow = you, with your facing and printed pose. Coordinates in mm: +x right/east, +y up/north; heading 0 = +x, increasing counterclockwise. Unmarked space is UNKNOWN, which is not the same as open.
+GRID VIEW — the same map as text. '?' = never observed. '.' = observed free floor. '#' = observed obstacle or wall. Uppercase letter = an object you labeled, lowercase = your own note, '@' = you. Each cell is 200mm (24x24); columns run x=-2400(left) to +2400(right), rows run y=+2400(top) to -2400(bottom). Cell(col,row) to mm: x=-2400+(col+0.5)*200, y=+2400-(row+0.5)*200.
+{map_grid}
+
+LANDMARKS: "known_landmarks" lists things you have already labeled, with live distance and bearing. Add new distinct objects with the "landmarks" field (max 3 per reply, new ones only). There is no predefined list of objects anywhere in this system — every label is one you invented.
+
+YOU COMMAND THE ROVER BY CALLING ONE FUNCTION PER REPLY. Reissuing the SAME action lets it continue; a different action replaces it instantly; omitting "action" means "carry on".
+
+ACTION LIBRARY — reply with "action": {{"name": "<fn>", "args": {{...}}}}:
+- move {{"mm": -800..1200}} — drive straight (negative = reverse). Never exceed advance_budget_mm.
+- turn {{"deg": -180..180}} — pivot in place. Positive = RIGHT (same sign convention as bearings).
+- scan {{"direction": "left"|"right"}} — slow rotation at an auto-computed speed; keeps rotating until you command otherwise. "visual_coverage.unseen_arcs_here" reports which headings you have not yet looked at from this spot.
+- rotate_until_clear {{"direction": "left"|"right", "clearance_mm": 600..2000}} — turn until the forward cone shows at least that much room.
+- goto {{"label": "<landmark>", "standoff_mm": 350..800}} — auto-steer to a labeled landmark and stop at standoff. Only works for entries already in known_landmarks.
+- follow_waypoints {{"points": [{{"x":<mm>, "y":<mm>, "face"?: "<landmark to aim at on arrival>", "face_deg"?: <0-359>, "look_s"?: <0-6 seconds to stop and observe>}}, ...]}} — drive a plotted trajectory. "look_s" holds the rover still at that point for that long, which yields fresh stationary camera frames there. Clearance rule: no segment may pass within 170mm of mapped geometry. Paths are PRE-FLIGHT CHECKED against your own map — if a segment crosses mapped geometry the path is not started and you get a "path_rejected" event naming the segment and the location. Unscanned space cannot be pre-checked.
+- turn_to {{"heading_deg": 0..359}} — rotate to an ABSOLUTE compass heading by the shortest way (~0.5°).
+- face {{"label": "<landmark>"}} — rotate until a labeled landmark is dead ahead (live-tracking, ~0.5°).
+- mark {{"label": "<short name>", "x": <mm>, "y": <mm>}} — annotate your map with a point of interest. Instant. POIs appear on your map and grid, and in telemetry with live distance and bearing.
+- continue {{}} — keep the CURRENT action or path running, untouched. Any replacement action abandons the remaining waypoints of a running path.
+- stop {{}} — hold position.
+PRECISION: all args are floats. turn/turn_to/face resolve to ~0.5°, move to ~1mm, and motion auto-tapers on approach so small commands land accurately.
+
+Reply ONLY JSON: {{"scene": "<exhaustive frame inventory, 40-80 words>", "observe": "<headline of what you see, <=15 words>", "assess": "<what it means, <=15 words>", "action": {{"name": "<fn from the library>", "args": {{...}}}}, "memory": "<working memory, <=100 words — OMIT this field entirely to keep your previous memory unchanged; rewrite only when it should change>", "say": "<the decision, brief>", "check": "<YOUR success criterion for this action, <=15 words — it will be read back to you when the action completes>", "step_done": <true if the current plan step is finished>, "need_replan": <true if the plan cannot work>, "landmarks": [{{"label":"..","bearing_deg":<-45..45>,"distance_mm":<est>}}] (optional), "notes": [{{"label":"<your words>","x":<mm>,"y":<mm>}}] (optional — map annotations, FREE), "forget": ["<landmark label>"] (optional — DELETE a landmark you now believe is wrong)}}"""
+
 def sim_think(payload):
     key = openai_key()
     if not key: return {"error": "No OpenAI API key — add yours in the Settings section (left panel)"}
@@ -358,7 +438,11 @@ def sim_think(payload):
     except (TypeError, ValueError): tp = 5
     # scan power sized so a perception-gated rotation covers ~<FOV per think cycle
     scan_power = round(min(0.15, max(0.04, 60/(tp*640))), 2)
-    prompt = THINK_PROMPT.format(
+    # "bare" = body spec only (THINK_PROMPT_BARE); "full" = the earned scaffolding.
+    # Kept switchable rather than replaced, so the September baseline stays runnable
+    # and the two can be compared on the same randomised world.
+    bare = str(payload.get("prompt_mode") or "full").lower() == "bare"
+    prompt = (THINK_PROMPT_BARE if bare else THINK_PROMPT).format(
         goal=payload.get("goal") or "Explore.",
         subgoal=payload.get("current_action") or payload.get("subgoal") or "(none yet)",
         driver_status=payload.get("driver_status", "(n/a)"),
@@ -385,13 +469,17 @@ def sim_think(payload):
     if payload.get("strategy"):
         prompt += ("\n\nSEARCH STRATEGY (assigned for this experiment — follow it consistently):\n"
                    + str(payload["strategy"])[:500])
+    # The reporting CONTRACT is part of the interface and belongs in both modes.
+    # The inference guards after it are coaching, so the bare arm does without them.
     prompt += ('\n\nIf your GOAL asks you to report something, add an extra reply field "answer", '
                'in EXACTLY the shape your GOAL specifies, and ONLY once the camera has actually '
-               'shown you what you are reporting. Never guess an answer, and never infer one from '
-               'what you expected to find. EYES BEAT THEORY: a clearly LEGIBLE digit on an object '
-               'IS evidence about that object — do not reject what you can plainly read because '
-               'it arrived sooner, or on a different side, than you assumed it would. Equally, '
-               'having seen one side of something is not evidence about its other sides.')
+               'shown you what you are reporting. Never guess an answer.')
+    if not bare:
+        prompt += (' Never infer one from what you expected to find. EYES BEAT THEORY: a clearly '
+                   'LEGIBLE digit on an object IS evidence about that object — do not reject what '
+                   'you can plainly read because it arrived sooner, or on a different side, than '
+                   'you assumed it would. Equally, having seen one side of something is not '
+                   'evidence about its other sides.')
     # instructions in the system role, observation in the user role — gpt-4o refused
     # ~2/3 of wall-of-imperatives user prompts; split structure tests 0/3 refusals
     img = payload.get("image")
@@ -527,6 +615,8 @@ def sim_think(payload):
                      "situation": payload.get("situation"), "events": evs,
                      "map_landmarks": payload.get("landmarks_map"),
                      "model": body["model"], "camera": bool(img),
+                     "prompt_mode": "bare" if bare else "full",
+                     "prompt_chars": len(prompt),
                      "cmd": {"subgoal": out["subgoal"], "action": clean,
                              "scene": out["scene"],
                              "observe": out["observe"], "assess": out["assess"],
