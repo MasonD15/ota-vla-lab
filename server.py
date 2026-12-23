@@ -15,7 +15,7 @@ API:
   POST /api/export          -> {model} convert matching .scad -> STEP via FreeCAD
   POST /api/sim/drive       -> {image,distance,goal} -> vision LLM -> {left,right,say}
 """
-import json, base64, time, os, subprocess, urllib.request
+import json, base64, re, time, os, subprocess, urllib.request
 import http.client, threading
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -125,9 +125,20 @@ Telemetry: {telemetry}
 Its memory: {memory}
 Landmarks already identified: {landmarks}
 
-ENVIRONMENT: {env_desc}. Beyond that, the CONTENTS ARE UNKNOWN — some number of objects of unknown colors/shapes/positions; the rover discovers, names, and maps them itself. The rover has a FIXED forward camera (no pan — looking elsewhere means turning the rover; never write camera-pan steps), 3 forward ultrasonics, and a memory map that grows as it drives.
-OCCLUSION AWARENESS: in environments with rooms/obstructions, targets are usually NOT visible from the start — walls block sight. Do NOT write "scan for X" as an early step (an unachievable scan strands the rover rotating in place). Write EXPLORATION steps instead: "move to the next unseen region (through a doorway / past obstructions) and scan there; repeat until X is sighted" — relocation between scans is what grows visibility. A step to find X should be checked by landmark_known but its INSTRUCTION must be explore-until-sighted, not scan-in-place.
-Break the mission into an EXHAUSTIVE ordered list of 3-8 concrete executable steps. The executor offers exactly these motions: scan, goto(landmark), follow_waypoints (plotted arcs/routes), move, turn — write steps that map cleanly onto them (e.g. 'plot and drive an arc around the target object to its far face'). Each step must be something a rover can do by driving/turning/looking, with an observable success condition. Cover: locating any named target (rotating/scanning until seen), approaching it, positioning (seeing a far face requires driving AROUND the object), verifying, and answering.
+ENVIRONMENT: {env_desc}. Beyond that, the CONTENTS ARE UNKNOWN — some number of objects of unknown colors/shapes/positions; the rover discovers, names, and maps them itself. Nothing tells the rover where anything is, or which face of an object carries what; it finds out by driving and looking.
+
+THE HARDWARE YOU ARE PLANNING FOR:
+- a FIXED forward camera — no pan, no zoom. Looking somewhere else means turning the whole rover. Never write camera-pan steps.
+- 3 forward ultrasonic rangefinders, and a memory map that fills in as it drives. It only ever sees what is in front of it, from where it is standing.
+
+THE MOTIONS YOUR EXECUTOR CAN ACTUALLY PERFORM — these, and nothing else:
+- scan — rotate in place, looking, from the rover's current position
+- goto(landmark) — drive to something already identified and mapped
+- follow_waypoints — drive a plotted sequence of points (any arc or route you can describe), optionally facing a chosen target at each point
+- move(mm) / turn(deg) — a fixed distance or angle
+
+Break the mission into an EXHAUSTIVE ordered list of 3-8 concrete executable steps that map onto those motions. Each step must be something a rover can do by driving, turning or looking, and must carry an observable success condition.
+Deciding WHICH motions this particular mission needs, in what order, is your job — that is the whole of your job. There is no recipe here and none is coming.
 Each step ALSO gets a machine-checkable "check" that code evaluates automatically (steps advance without judgment when possible):
 - {{"type": "landmark_known", "label": "<name substring>"}} — succeeds when a landmark with that label has been identified
 - {{"type": "near_landmark", "label": "<name substring>", "within_mm": <n>}} — succeeds when the rover is within n mm of that landmark
@@ -244,7 +255,7 @@ CANDIDATE DISCIPLINE — a description match is NOT the target: several objects 
 UNIQUE NAMES: identical-looking objects in different places are DIFFERENT objects — the map stores a re-used name at a distant spot as a numbered twin ("blue block #2"). Give distinguishing labels yourself when you can ("blue block by couch").
 LABELS ARE YOURS TO INVENT: there is no predefined list of objects — name things by whatever YOU observe (color, shape, size, "tall grey pillar", "small striped box"). Be consistent: reuse your own names for the same object. If a NEARBY sector shows an obstacle under ~800mm with "what": null and it is in your camera view, identifying and labeling it is a priority.
 NAVIGATION GROUNDING — no invented bearings: you may only steer "toward X" if X appears in known_landmarks (use its live distance/bearing) or is clearly visible in the CURRENT image. If the mission target is in neither, you DO NOT know where it is — your task is to find it: slow perception-gated scan, then label it the moment it appears. Never fabricate a target direction from memory of text.
-FACE BEFORE YOU CHASE: before issuing "drive toward X", check X's bearing in known_landmarks. If |bearing| > 25, first pivot toward it (fixed turned_deg sized to the bearing); the driver can hold a course and trim small bearings itself, but cannot fix a large initial error. Name the target in the subgoal text ("drive toward the green block") — the driver steers by that name's live bearing.
+WHAT THE DRIVER CAN AND CANNOT DO: name a target in the subgoal text ("drive toward the green block") and the driver steers by that name's live bearing. It can hold a course and trim SMALL bearing errors on its own; it cannot correct a large initial heading error. Bearings for anything you have identified are in known_landmarks.
 YOU ARE CALLED CONTINUOUSLY (~every 2-3s). You command the rover by CALLING ONE FUNCTION per reply; a hardcoded motion layer executes it precisely, measures its progress, and auto-stops if blocked (you get an event). Reissuing the SAME action lets it continue; a different action replaces it instantly; omitting "action" means "carry on".
 
 ACTION LIBRARY — reply with "action": {{"name": "<fn>", "args": {{...}}}}:
@@ -265,9 +276,8 @@ CONTACT ESCAPE: if an action stops with "contact", you are TOUCHING something. T
 CURRENT ACTION: {subgoal}
 ITS MEASURED PROGRESS: {progress}
 LAST ACTION RESULT: {driver_status}
-There is DELIBERATELY no orbit primitive — going around something is a THINKING task:
-ORBIT RECIPE: read the target's map coordinates (grid + map_x/map_y), then plot an arc with follow_waypoints — 4-6 points spaced ~45-60° apart on a circle of radius 450-550mm around the target, starting from your side and sweeping to the far side. Check each point against the grid: never place one on or beside '#' cells or other letters; route the arc AWAY from walls and neighbors even if it means a wider detour. If the path stops early you will get a signal with WHERE it stopped and WHY — re-plot the remaining arc from that position, wider.
-Typical patterns: hunting → scan until seen+labeled, then goto; hidden far face → goto, then plot an arc (ORBIT RECIPE); tight spot → rotate_until_clear then move; long route → follow_waypoints.
+There is DELIBERATELY no orbit primitive, and no recipe for one — going around something, or anything else this mission needs, is a THINKING task. Compose it from the motions you have.
+PATH MECHANICS (what the machinery does, not what you should do with it): follow_waypoints accepts any sequence of points you can describe, in map coordinates (grid + map_x/map_y). Before a path starts, code validates every segment against YOUR OWN occupancy map — if a segment crosses mapped geometry the path is NOT started, and you are told which point failed and at what coordinate. If a running path stops early, you are told where it stopped and why. Reading those signals, and deciding what to plot next, is yours.
 
 Reply ONLY JSON: {{"scene": "<exhaustive frame inventory, 40-80 words>", "observe": "<headline of what you see, <=15 words>", "assess": "<what it means for the current step, <=15 words>", "action": {{"name": "<fn from the library>", "args": {{...}}}}, "memory": "<working memory: current intent + key context, <=100 words — OMIT this field entirely to keep your previous memory unchanged (free); rewrite only when it should change>", "say": "<the decision, brief>", "check": "<YOUR success criterion for this action, <=15 words — it will be read back to you when the action completes>", "landmarks": [{{"label":"..","bearing_deg":<-45..45>,"distance_mm":<est>}}] (optional), "notes": [{{"label":"<your words>","x":<mm>,"y":<mm>}}] (optional — map annotations, FREE), "forget": ["<landmark label>"] (optional — DELETE a landmark you now believe is wrong/phantom)}}"""
 
@@ -598,13 +608,26 @@ def add_usage(tin, tout, cost):
         _usage["calls"] += 1
         USAGE_F.write_text(json.dumps(_usage))
 
+# Which reasoning_effort a model will actually accept, learned at runtime (below).
+# Measured 2026-12-23: "minimal" is now rejected by the whole gpt-5.x line, "none"
+# is the cheapest tier on gpt-5.1..gpt-6-luna, and the astra line starts at "low".
+# Hardcoding a version table here would rot again, so we start cheap and listen.
+_EFFORT = {}
+_EFFORT_ORDER = ("none", "low", "medium", "high")
+
+
+def _is_reasoning(model):
+    return str(model).startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
+
+
 def _mk_body(model, messages, max_out):
-    """Model-family param differences: gpt-5 wants max_completion_tokens + reasoning
-    effort (minimal keeps latency sane for control loops)."""
-    b = {"model": model, "messages": messages, "response_format": {"type": "json_object"}}
-    if str(model).startswith("gpt-5"):
+    """Model-family param differences: reasoning models want max_completion_tokens
+    plus a reasoning_effort (lowest tier keeps latency sane for a control loop)."""
+    m = str(model)
+    b = {"model": m, "messages": messages, "response_format": {"type": "json_object"}}
+    if _is_reasoning(m):
         b["max_completion_tokens"] = max_out + 150
-        b["reasoning_effort"] = "minimal"
+        b["reasoning_effort"] = _EFFORT.get(m, "none")
     else:
         b["max_tokens"] = max_out
     return b
@@ -612,7 +635,7 @@ def _mk_body(model, messages, max_out):
 # persistent keep-alive connection: saves TLS handshake (~100-300ms) per call
 _oa_conn, _oa_lock = None, threading.Lock()
 
-def _openai_post(body, key):
+def _post_raw(body, key):
     global _oa_conn
     data = json.dumps(body).encode()
     hdrs = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
@@ -629,6 +652,22 @@ def _openai_post(body, key):
                 _oa_conn = None
                 if attempt == 2: raise
 
+
+def _openai_post(body, key):
+    """One self-healing retry: if the model rejects our reasoning_effort tier, take
+    the cheapest one it names as supported, remember it, and re-send. Keeps new
+    model families working without a version table to maintain."""
+    reply = _post_raw(body, key)
+    err = (reply or {}).get("error") or {}
+    if err.get("param") == "reasoning_effort" and err.get("code") == "unsupported_value":
+        offered = re.findall(r"'([a-z]+)'", err.get("message", "").split("Supported values are:")[-1])
+        for tier in _EFFORT_ORDER:
+            if tier in offered:
+                _EFFORT[body.get("model")] = tier
+                print(f"[models] {body.get('model')}: reasoning_effort -> {tier}", flush=True)
+                return _post_raw({**body, "reasoning_effort": tier}, key)
+    return reply
+
 def sim_drive(payload):
     key = openai_key()
     if not key:
@@ -644,15 +683,12 @@ def sim_drive(payload):
                                  telemetry=json.dumps(sensors, indent=2),
                                  memory=memory, history=history,
                                  cam_pan=sensors.get("cam_pan_deg", 0))
-    body = {
-        "model": payload.get("model") or "gpt-4o-mini",
-        "messages": [{"role": "user", "content": [
-            {"type": "text", "text": prompt},
-            {"type": "image_url", "image_url": {"url": payload["image"], "detail": "low"}},
-        ]}],
-        "max_tokens": 280,   # room for memory + landmark fields
-        "response_format": {"type": "json_object"},
-    }
+    body = _mk_body(payload.get("model") or "gpt-4o-mini",
+                    [{"role": "user", "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": payload["image"], "detail": "low"}},
+                    ]}],
+                    280)   # room for memory + landmark fields
     t0 = time.time()
     try:
         reply = _openai_post(body, key)

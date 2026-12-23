@@ -1,5 +1,59 @@
 # Robotics Lab — Feature & Performance Notebook
 
+## 2026-12-23 — The brief was the answer key (Mason's catch) + model refresh
+**Mason's catch:** the hunt brief told the rover where to look — *"It is on the
+face turned AWAY from the arena center, so you must go around behind the X
+block."* Worse, `assignSecret()` **always** placed the sign on the face pointing
+away from the arena centre, so that sentence was not a hint, it was a reliable
+rule. A rover could win by obeying the brief rather than by perceiving. Block
+positions were hardcoded too, so every arena run was the same world.
+
+**Fixed — the only thing the brief now states is the task:**
+1. `randomLayout()` scatters the arena blocks every session (rejection-sampled:
+   ≥900mm from spawn, ≥760mm apart, ≥520mm off the walls). Authored coordinates
+   are now only a fallback.
+2. Which of the four faces carries the number is **random**, not derived from
+   position. The number is random. The target block is random.
+3. The brief is now: *"There is a number painted on one face of the BLUE block.
+   Figure out what that number is."* It names the object, because that IS the
+   task; it says nothing about where the block is, which face, or what the digit
+   could be. `secretTruth` records face + layout so runs stay auditable.
+
+**Second pass (Mason): the top prompt should be as open as possible — knowing
+which tool to use is the planner's job.** Removed from PLAN_PROMPT: the occlusion
+strategy paragraph, the "e.g. plot and drive an arc to its far face" example, and
+the locate→approach→position→verify outline. Removed from THINK_PROMPT: the ORBIT
+RECIPE (4-6 points, 45-60° apart, radius 450-550mm) and the "typical patterns"
+lookup table. Kept, deliberately: hardware facts (fixed camera, 3 ultrasonics),
+the motion inventory with what each motion does, path-validation **mechanics**
+(code checks segments against the rover's own map and reports which point failed
+and where), and the check schema. Affordances stay, decisions go — Design Law 3.
+
+**Observed (synthetic /api/sim/think probe, blue block ahead, number NOT on the
+visible face):**
+- **gpt-5.6-luna composed a correct 4-point orbit arc with no recipe present**,
+  choosing its own radius and spacing and using per-point `face`/`look_s`. This
+  is the capability the ORBIT RECIPE existed to supply.
+- gpt-4.1 on the identical payload emitted **no action at all** — it narrated
+  "turning right to view another face" and stopped. One probe, not a result, but
+  the ordering is suggestive: the scaffolding we needed in September may be what
+  a newer model now supplies for itself.
+- Planners for both models stopped presupposing a hidden face: step 3 became
+  "until a numbered face is visible" rather than "orbit to the far face". That
+  presupposition was wrong half the time the moment the face became random.
+- **Regression risk, deliberately taken:** the occlusion paragraph was added to
+  fix stuck-scan in the house, and the ORBIT RECIPE to fix never-finished arcs.
+  Both are now gone. If the house regresses, that is the measurement, not a bug.
+
+**Model refresh:** `reasoning_effort: "minimal"` is now rejected by the entire
+gpt-5.x line, so the old `gpt-5-mini` dropdown entry had been dead for a while
+(and that model id no longer exists). `_mk_body` now covers gpt-5/gpt-6/o-series,
+defaults to `"none"`, and `_openai_post` does one self-healing retry: it reads
+the supported tiers out of the 400 and caches what worked. Measured on 5 synthetic
+POV frames (digit + 4-point arc, 5/5 for all three): gpt-6-luna 1.09s median,
+gpt-4.1 1.14s, **gpt-5.6-luna 1.50s**. The bench saturates on accuracy — it does
+not separate them, and notably luna was *slower* than 4.1 here.
+
 ## 2026-12-23 — Onboarding: first-run key gate, QUICKSTART, explainer video
 **Added:**
 1. **First-run gate in `sim.html`** — if `/api/settings` reports no key, a "Start
