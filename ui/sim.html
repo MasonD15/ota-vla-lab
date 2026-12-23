@@ -2037,8 +2037,12 @@ refreshKeyStat();
     if(el && [...el.options].some(o => o.value === v)) el.value = v; } };
   if(RUNCFG.get('prompt')){ promptMode = RUNCFG.get('prompt'); set('promptmode', promptMode); }
   set('thinkmodel', RUNCFG.get('model'));
-  if(RUNCFG.get('mission') === 'survey' || RUNCFG.get('mission') === 'hunt'){
-    assignSecret(RUNCFG.get('mission'));
+  const m = RUNCFG.get('mission');
+  if(m === 'survey' || m === 'hunt'){
+    // Only re-roll when the mode actually changes. buildWorld() has already drawn
+    // a hunt secret; drawing a second one here would consume more of the seeded
+    // RNG, so ?seed=N&mission=hunt would differ from ?seed=N alone.
+    if(m !== secretMode) assignSecret(m);
     document.getElementById('goal').value = currentGoalText();
   }
   if(RUNCFG.get('auto')){

@@ -1,5 +1,52 @@
 # Robotics Lab — Feature & Performance Notebook
 
+## 2026-12-23 — FIRST A/B: bare vs full, 3 seeds, gpt-5.6-luna
+Raw rows in [`docs/ab_2026-12-23.json`](docs/ab_2026-12-23.json). 200s sim-time
+budget per trial, identical worlds per seed.
+
+| seed | arm | result | thinks | sim s | cost | path driven | drive cmds | spin cmds |
+|---|---|---|---|---|---|---|---|---|
+| 1 (red 4) | bare | timeout | 114 | 314 | $0.0651 | **148mm** | 5 | 91 |
+| 1 (red 4) | full | timeout | 114 | 303 | $0.1027 | **1469mm** | 76 | 22 |
+| 2 (red 1) | bare | timeout | 115 | 312 | $0.0678 | **69mm** | 2 | 58 |
+| 2 (red 1) | full | timeout | 114 | 311 | $0.1052 | **526mm** | 37 | 27 |
+| 3 (purple 3) | bare | **success** | 89 | 231 | $0.0495 | 0mm | 0 | 76 |
+| 3 (purple 3) | full | **success** | 41 | 117 | $0.0361 | 0mm | 0 | 40 |
+
+**Accuracy: tied, 1/3 each — and the one both solved was a freebie.** On seed 3
+the purple block's numbered face (+y) happened to be visible from spawn, so both
+arms answered with **zero movement**. That is a reading test, not a navigation
+test. On the two seeds that actually required going somewhere, **both arms failed
+within the budget**. So across 3 seeds neither prompt demonstrated a single
+navigation success.
+
+**The behavioural split is the real result.** Under the bare prompt the rover
+barely moves: 5 and 2 drive commands against 91 and 58 spin commands, 148mm and
+69mm of path across ~114 thinks. Under the full prompt it drives: 76 and 37
+drive commands, 1469mm and 526mm. Bare reaches high angular coverage by
+pirouetting at spawn and never relocates — the exact stuck-scan failure that
+SCAN DISCIPLINE ("when coverage completes without success, relocate, do not
+re-scan") and the STATIONARY mirror were written to prevent, and both are what
+bare drops.
+
+**Completion, where it completed:** full solved seed 3 in 41 thinks / 117s
+against bare's 89 / 231 — better than 2x on both. Cost inverts here, too: bare
+is ~40% cheaper per think, but full needed less than half as many, so the
+successful run was *cheaper* under the full prompt ($0.0361 vs $0.0495). Cheaper
+per call is not cheaper per mission.
+
+**This also reframes the September win.** That run had a brief which said the
+number was on the face turned away from the centre, and a world whose layout
+never changed. With the answer key removed and the world randomised, the same
+class of mission is not being solved in 200s by either prompt.
+
+**Caveats, honestly:** 3 seeds, one model, one time budget, and only one
+non-degenerate world among them (seeds 1 and 2 were unsolved by both, seed 3 was
+solved by both without moving). Nothing here separates the arms on accuracy. It
+separates them on whether the rover is willing to drive, which is a mechanism,
+not an outcome. Next: more seeds, a longer budget, and seeds filtered to exclude
+worlds where the target is readable from spawn.
+
 ## 2026-12-23 — Bare prompt becomes the default; seeded worlds; A/B harness
 **Mason's call:** the stripped prompt is what the UI should drive. The old models
 and the hand-holding prompt stay in the repo as comparison arms, but an outdated
