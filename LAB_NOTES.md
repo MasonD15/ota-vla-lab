@@ -1,5 +1,40 @@
 # Robotics Lab — Feature & Performance Notebook
 
+## 2026-12-23 — Onboarding: first-run key gate, QUICKSTART, explainer video
+**Added:**
+1. **First-run gate in `sim.html`** — if `/api/settings` reports no key, a "Start
+   here" overlay takes the page: one password field, `Save key & start autopilot`
+   (which saves, re-reads `/api/settings` to confirm the server took it, then
+   clicks `#auto`), a link to where keys come from, the two-cent cost line, and a
+   "look around without a key" escape. Defined as the **last** block in the script
+   so it can never cause a TDZ crash; verified both branches headless (no key →
+   `display:flex`; key set → untouched `display:none`, `keystat` green).
+2. **`QUICKSTART.md`** — clone → run → paste → go, plus what a healthy first
+   minute looks like, which world to start in, measured costs, and a
+   troubleshooting table (port in use, 401, insufficient_quota, model access,
+   two-tab log corruption).
+3. **`video/` — a 5-minute explainer**, built from `replay_win.json`: a verbatim
+   export of session 20260903-083316 (NOTABLE_MOMENTS #2). The run segments are
+   not animation, they are the logged poses, landmark estimates, plotted
+   waypoints, pre-flight rejection coordinates and spoken lines, redrawn.
+   `render.py` (Pillow) + `build_video.py` (OpenAI TTS → frames → ffmpeg).
+
+**Observed:**
+- The log carries enough to reconstruct a run faithfully *because* every layer
+  already wrote its reasons down. Replay needed no new instrumentation — the
+  same records we review failures with are a rendering source. Worth keeping in
+  mind before adding any "demo mode": the logs already are one.
+- Watching the replay end to end makes the orbit phase legible in a way the live
+  UI does not: 7 of the 8 pre-flight rejections land on just two spots — four at
+  ~(810,-725) and three at ~(1280,-1002), with one outlier at (850,-1063). The
+  rover was not generating 8 different bad ideas; it re-proposed the same two
+  illegal cuts past the block, which is a re-plot *diversity* problem, not a
+  path-quality one. Candidate fix for the house frontier: feed the last rejection
+  point back into the next think so it stops rediscovering it.
+- Repo traffic to date: 0 page views in GitHub's 14-day window, 6 clones from 6
+  uniques, no referrers. Clones with zero views is the signature of automated
+  crawlers, not readers. The repo has no topics set, which is most of why.
+
 ## 2026-09-03 — The couch trap + AMBIGUITY MODE (Mason's design)
 **Session 091747:** rover labeled the slate-blue COUCH "blue block", occ-snap glued
 the label onto doorway WALL geometry, and it spent 10 thinks trying to orbit a

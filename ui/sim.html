@@ -63,6 +63,39 @@
 </style>
 </head>
 <body>
+
+<!-- first-run: only shown when no API key is configured (see JS at end of script) -->
+<div id="firstrun" style="display:none; position:fixed; inset:0; z-index:100;
+     background:rgba(6,8,12,.78); backdrop-filter:blur(6px); align-items:center; justify-content:center">
+  <div class="panel" style="width:430px; max-width:calc(100vw - 32px); padding:22px; font-size:12.5px; line-height:1.55">
+    <div style="font-size:10px; text-transform:uppercase; letter-spacing:.09em; color:#e6b422; margin-bottom:6px">Start here</div>
+    <h1 style="font-size:17px; color:#fff; margin-bottom:8px">Paste a key, press go</h1>
+    <p style="color:#8fa2b8; margin-bottom:14px">This rover has no trained policy network. Its brain is a live
+      LLM call over the internet, a few seconds apart. Add your own OpenAI API key and it drives itself.</p>
+
+    <input type="password" id="frkey" placeholder="sk-proj-..." autocomplete="off" spellcheck="false"
+      style="width:100%; background:#0d1116; color:#dfe7f0; border:1px solid rgba(255,255,255,.14);
+             border-radius:8px; padding:10px; font-size:12px; font-family:ui-monospace,monospace">
+    <button id="frsave" class="primary" style="width:100%; margin-top:8px; padding:11px; font-size:13px">
+      Save key &amp; start autopilot</button>
+    <div id="frstat" style="font-size:11px; margin-top:7px; color:#f2a93b; min-height:15px"></div>
+
+    <div style="color:#5f7188; font-size:11px; margin-top:10px; line-height:1.7">
+      Need one? <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener"
+        style="color:#3b82f6">platform.openai.com/api-keys</a> &rarr; Create new secret key.<br>
+      Stored locally in <code style="color:#8fa2b8">config.json</code> (gitignored). Sent only to api.openai.com.<br>
+      Costs about <b style="color:#8fa2b8">2 cents</b> for a full 2-minute hunt.
+    </div>
+
+    <div style="margin-top:14px; padding-top:12px; border-top:1px solid rgba(255,255,255,.08);
+                display:flex; justify-content:space-between; font-size:11px">
+      <a href="https://github.com/MasonD15/ota-vla-lab/blob/main/QUICKSTART.md" target="_blank" rel="noopener"
+         style="color:#3b82f6">Full quickstart &amp; troubleshooting</a>
+      <a href="#" id="frskip" style="color:#5f7188">Look around without a key</a>
+    </div>
+  </div>
+</div>
+
 <div id="app">
   <div id="jserr" style="display:none; position:absolute; bottom:0; left:0; right:0; z-index:99; background:#7f1d1d; color:#fecaca; font-size:11px; padding:6px 10px; font-family:ui-monospace,monospace"></div>
   <div id="tabwarn" style="display:none; position:absolute; top:0; left:0; right:0; z-index:99; background:#7f1d1d; color:#fecaca; text-align:center; font-size:12px; padding:6px; font-weight:700">⚠ ANOTHER SIM TAB IS ACTIVE — close it: multiple tabs corrupt session logs and fight over the rover</div>
@@ -1876,6 +1909,45 @@ window.addEventListener('error', e => reportJsError('window', e.error || e.messa
 })();
 addEventListener('resize', ()=>{ chase.aspect=innerWidth/innerHeight;
   chase.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+
+// ---------- first-run gate: show the key panel to anyone who has not set one ----------
+// Defined last on purpose: this block touches nothing above it, so it cannot cause a TDZ crash.
+(async function firstRun(){
+  const box = document.getElementById('firstrun');
+  const stat = document.getElementById('frstat');
+  const show = v => box.style.display = v ? 'flex' : 'none';
+
+  try{
+    const st = await (await fetch('/api/settings')).json();
+    if(st.key_set) return;                       // already configured — never interrupt
+  }catch(e){ return; }                           // server unreachable: the HUD will say so
+
+  show(true);
+  setTimeout(()=>document.getElementById('frkey').focus(), 50);
+
+  async function save(){
+    const key = document.getElementById('frkey').value.trim().replace(/^["']|["']$/g, '');
+    if(!key){ stat.textContent = 'Paste a key first, or choose "look around without a key".'; return; }
+    stat.style.color = '#8fa2b8'; stat.textContent = 'saving…';
+    try{
+      await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({openai_api_key: key})});
+      const st = await (await fetch('/api/settings')).json();
+      if(!st.key_set){ stat.style.color = '#f2a93b'; stat.textContent = 'the server did not accept that key — check for a stray space or line break'; return; }
+    }catch(e){ stat.style.color = '#f2a93b'; stat.textContent = 'could not reach the server: ' + String(e.message || e).slice(0,90); return; }
+
+    document.getElementById('frkey').value = '';
+    refreshKeyStat();
+    show(false);
+    const auto = document.getElementById('auto');
+    if(auto && /start/i.test(auto.textContent)) auto.click();   // paste key, press go
+  }
+
+  document.getElementById('frsave').onclick = save;
+  document.getElementById('frkey').addEventListener('keydown', e => { if(e.key === 'Enter') save(); });
+  document.getElementById('frskip').onclick = e => { e.preventDefault(); show(false); };
+  box.addEventListener('click', e => { if(e.target === box) show(false); });
+})();
 </script>
 </body>
 </html>

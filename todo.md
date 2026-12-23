@@ -10,7 +10,10 @@
 
 ## Code refinements (backlog, evidence-driven)
 - [ ] Path-rejection messages could name the nearest passable gap (rejection churn
-      cost ~30s in session 081852)
+      cost ~30s in session 081852). Replay evidence (12-23): in the winning run 7 of
+      8 rejections landed on just two coordinates — it re-proposes the *same* illegal
+      cut, so feeding the last rejection point into the next think may matter more
+      than better wording.
 - [ ] arena.html retrofit: still uses pre-action-era API (flat radar, old think
       fields) — port to action library or retire
 - [ ] Planner-led vs flat-strategy tournament (old idea, now feasible)
@@ -26,3 +29,9 @@
       parts list in projects/rover-v1/parts.json
 - [ ] Publicity: GitHub topics, pin repo, write the first-win post (material in
       NOTABLE_MOMENTS #2)
+      - [x] Onboarding done 12-23: QUICKSTART.md, first-run key gate, 5-min explainer
+      - [ ] **Topics are still unset** — 14-day traffic shows 0 views / 6 bot-shaped
+            clones / no referrers, and no topics is most of why nobody can find it.
+            Suggested: `robotics`, `llm`, `vla`, `simulation`, `openai`, `agents`,
+            `three-js`, `embodied-ai`
+      - [ ] Post the explainer somewhere with an audience (the video is the asset now)
