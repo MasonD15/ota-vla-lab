@@ -498,15 +498,23 @@ def sim_think(payload):
         out["need_replan"] = bool(cmd.get("need_replan", False))
         ans = cmd.get("answer")
         if isinstance(ans, dict) and isinstance(ans.get("blocks"), dict):
-            # survey form: {"blocks": {"<colour>": <int|null>, ...}} — null means
-            # "I checked it and it has no number", which is a real answer, not a gap.
-            blocks = {}
+            # Survey form: {"blocks": {"<colour>": <whatever it found>, ...}}.
+            # The brief does NOT tell the model how to express "this one has no
+            # number", so it may use null, "n/a", "none", "no number", "-" ... .
+            # Normalise to int-or-None by pulling out a digit if there is one, and
+            # keep the raw value alongside so the log shows what it actually said.
+            blocks, raw = {}, {}
             for k, v in list(ans["blocks"].items())[:12]:
-                try:
-                    blocks[str(k)[:24]] = None if v is None else int(v)
-                except (TypeError, ValueError):
-                    blocks[str(k)[:24]] = None
-            out["answer"] = {"blocks": blocks}
+                name = str(k)[:24]
+                raw[name] = v if isinstance(v, (int, float, type(None))) else str(v)[:40]
+                if isinstance(v, bool) or v is None:
+                    blocks[name] = None
+                elif isinstance(v, (int, float)):
+                    blocks[name] = int(v)
+                else:
+                    m = re.search(r"-?\d+", str(v))
+                    blocks[name] = int(m.group()) if m else None
+            out["answer"] = {"blocks": blocks, "raw": raw}
         elif isinstance(ans, dict) and "number" in ans:
             try:
                 out["answer"] = {"number": int(ans["number"]),

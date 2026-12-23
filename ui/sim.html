@@ -481,30 +481,35 @@ function assignSecret(mode){
 // A block the model never mentions counts as a claim of "no number" — staying
 // silent about a block is not a way to avoid committing to it.
 function gradeAnswer(ans, truth){
+  // The brief no longer tells the model how to say "this one has nothing on it",
+  // so it may say that any way it likes — null, "n/a", "none", "no number",
+  // "blank", "-", or by leaving the block out entirely. Anything without a digit
+  // in it reads as a claim of "no number"; anything with one reads as that digit.
   const asNum = v => {
     if(v === null || v === undefined) return null;
-    const s = String(v).trim().toLowerCase();
-    if(s === '' || s === 'n/a' || s === 'na' || s === 'none' || s === 'null') return null;
-    const n = parseInt(s, 10);
-    return Number.isFinite(n) ? n : null;
+    const m = String(v).match(/-?\d+/);
+    return m ? parseInt(m[0], 10) : null;
   };
 
   if(truth.mode === 'survey'){
-    const rep = {};
+    const rep = {}, raw = (ans && ans.raw) || {};
     const src = (ans && (ans.blocks || ans.answer || ans)) || {};
     for(const k of Object.keys(src)){
-      if(k === 'blocks') continue;
+      if(k === 'blocks' || k === 'raw') continue;
       rep[String(k).toLowerCase()] = asNum(src[k]);
     }
+    const shown = n => n === null ? 'none' : n;
     const rows = truth.blocks.map(b => {
-      const got = rep[b.name] !== undefined ? rep[b.name] : null;
-      return {name: b.name, want: b.number, got, ok: got === b.number};
+      const seen = rep[b.name] !== undefined;
+      const got = seen ? rep[b.name] : null;      // never mentioned == claimed none
+      return {name: b.name, want: b.number, got, ok: got === b.number,
+              said: seen ? (raw[b.name] !== undefined ? raw[b.name] : got) : '(omitted)'};
     });
     const bad = rows.filter(r => !r.ok);
-    const show = rows.map(r => `${r.name}=${r.got === null ? 'n/a' : r.got}`).join(' ');
+    const show = rows.map(r => `${r.name}=${shown(r.got)}`).join(' ');
     return {ok: bad.length === 0,
             text: bad.length === 0 ? show
-                 : `${show}  (wrong: ${bad.map(r => `${r.name} said ${r.got === null ? 'n/a' : r.got}, is ${r.want === null ? 'n/a' : r.want}`).join('; ')})`};
+                 : `${show}  (wrong: ${bad.map(r => `${r.name} said ${JSON.stringify(r.said)}, is ${shown(r.want)}`).join('; ')})`};
   }
 
   const ok = asNum(ans.number) === truth.number &&
@@ -1923,17 +1928,18 @@ const huntGoal = color => currentMap.startsWith('house')
   ? `There is a number painted on one face of the ${color.toUpperCase()} block, somewhere in this house. Figure out what that number is. When you can actually READ the number in the camera image, reply with "answer": {"number": <n>, "color": "${color}"}. Never guess.`
   : `There is a number painted on one face of the ${color.toUpperCase()} block. Figure out what that number is. When you can actually READ the number in the camera image, reply with "answer": {"number": <n>, "color": "${color}"}. Never guess.`;
 
-// SURVEY. Deliberately says "may or may not" — never how many carry numbers, never
-// that any do. Working out that some blocks are blank, and being willing to commit
-// to "none" for them, is the whole test. A wrong report is rejected and the run
-// continues; only a fully correct one ends it.
+// SURVEY. States the task and the reply shape, and NOTHING about the world.
+// Earlier drafts said "may or may not have a number" and "use null for a block
+// with no number" — both told the rover, before it had looked at anything, that
+// blank blocks exist. That is the insight it is supposed to arrive at. It now has
+// to discover that some blocks carry nothing, decide that "nothing" is a finding
+// worth reporting, and commit to it. How many carry numbers is never stated, and
+// neither is the fact that any block could be blank.
 const surveyGoal = () =>
-  `Each block in this area may or may not have a number painted on one of its faces. ` +
-  `Determine, for every block, whether it carries a number and what that number is. ` +
-  `A block's number can be on any one of its four sides, so seeing one side tells you ` +
-  `nothing about the others. When you are certain about ALL of them, reply with ` +
-  `"answer": {"blocks": {"<colour>": <number>, "<colour>": null, ...}} — use null for ` +
-  `a block you have confirmed has no number. Report every block you found. Never guess.`;
+  `Examine every block in this area and report what number each one has. ` +
+  `When you are certain about all of them, reply with ` +
+  `"answer": {"blocks": {"<colour>": <what you found for that block>, ...}}, ` +
+  `one entry per block. Report only what the camera has actually shown you. Never guess.`;
 
 const isHuntGoal = t => /^(There is a number painted on one face of the|Each block in this area)/.test(t||'');
 

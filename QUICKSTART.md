@@ -55,10 +55,11 @@ The default goal is already a hunt: find the number painted on one face of one
 block. Three buttons worth knowing:
 
 - **🎯 Hunt one** — one block carries a number; the brief names its colour.
-- **🔢 Survey all** — every block may or may not carry a number. The rover has to
-  check all of them and commit to "none" for the blank ones. **Nothing tells it how
-  many have numbers** — working that out is the test. Only a fully correct report
-  is accepted; a wrong one is rejected and the run continues.
+- **🔢 Survey all** — the rover must check every block and report what each one
+  carries. Some of them carry nothing, and **the brief never says so** — not how
+  many have numbers, not even that a blank block is possible. Discovering that,
+  and being willing to report "none", is the whole test. Only a fully correct
+  report is accepted; a wrong one is rejected and the run continues.
 - **🎲 Randomize target** — re-rolls in place, under whichever mode is active.
 
 Every session randomises the block positions, which of a block's four faces

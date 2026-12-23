@@ -11,10 +11,27 @@ willing to commit: *red = 5, blue = 2, green = n/a, yellow = n/a, purple = n/a.*
 **Added — `assignSecret('survey')`:**
 - k is drawn uniformly from 1..N blocks; those k get a random digit on a random
   one of their four faces. The other blocks are genuinely blank.
-- The brief says only *"Each block in this area may or may not have a number
-  painted on one of its faces"* — deliberately not "some do and some don't",
-  which would leak that the answer is neither all nor none.
-- Answer shape is `{"blocks": {"<colour>": <n|null>, ...}}`. `gradeAnswer()` is
+- **The brief says nothing about the world at all.** Two drafts were killed for
+  leaking: *"some do and some don't"* (leaks that the answer is neither all nor
+  none), then *"each block may or may not have a number"* + *"use null for a block
+  with no number"* — Mason's catch, and the sharper one: both tell the rover,
+  before it has looked at anything, that **blank blocks exist**. That is the
+  insight it is supposed to arrive at. The brief is now only:
+  *"Examine every block in this area and report what number each one has."*
+  plus the reply shape. It has to discover that some blocks carry nothing, work
+  out that "nothing" is a finding worth reporting, and commit to it.
+- Note the residual tilt: "what number each one has" mildly presupposes every
+  block has one. That is the opposite bias from before and is deliberate — it
+  makes the mission an eyes-beat-theory test, where the rover must contradict its
+  own brief once the world disagrees with it. A vaguer "report what you find on
+  each one" would remove the tilt at the cost of saying what we're looking for.
+- Because the model is no longer told how to express "nothing here", the grader
+  accepts whatever it invents: `null`, `"n/a"`, `"none"`, `"no number"`,
+  `"blank"`, `"-"`, `""`, `"not found"`, or omitting the block. Anything
+  containing a digit reads as that digit (so `"number 3 on one side"` parses),
+  anything without one reads as a claim of "no number". The raw string is kept
+  alongside the normalised value so the log shows what it actually said.
+- Answer shape is `{"blocks": {"<colour>": <whatever>, ...}}`. `gradeAnswer()` is
   **all-or-nothing**: every block must match, blanks included. A block the model
   never mentions counts as a claim of "no number" — silence is not a way to avoid
   committing. A wrong report is rejected and the run continues; only a fully
