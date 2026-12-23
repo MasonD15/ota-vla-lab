@@ -52,10 +52,18 @@ launching the server.
 ## 4. (Optional) pick your hunt
 
 The default goal is already a hunt: find the number painted on one face of one
-block. Two buttons worth knowing:
+block. Three buttons worth knowing:
 
-- **🎯 Set hunt goal** — rewrites the goal text to target the current secret block.
-- **🎲 Randomize target** — rolls a new secret block and number in place.
+- **🎯 Hunt one** — one block carries a number; the brief names its colour.
+- **🔢 Survey all** — every block may or may not carry a number. The rover has to
+  check all of them and commit to "none" for the blank ones. **Nothing tells it how
+  many have numbers** — working that out is the test. Only a fully correct report
+  is accepted; a wrong one is rejected and the run continues.
+- **🎲 Randomize target** — re-rolls in place, under whichever mode is active.
+
+Every session randomises the block positions, which of a block's four faces
+carries its number, and the number itself. None of that appears in the prompt, so
+the only route to the answer is to drive, look and reason.
 
 And three worlds in the map dropdown:
 

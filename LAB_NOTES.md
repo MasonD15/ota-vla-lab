@@ -1,5 +1,43 @@
 # Robotics Lab — Feature & Performance Notebook
 
+## 2026-12-23 — SURVEY MODE: the count is the secret (Mason's design)
+**Mason's framing:** the colour in the brief is a reasonable hint — it names the
+object, which IS the task. What must never be stated is anything the rover could
+otherwise only learn by looking. The sharper version of the test: *"check all the
+blocks and tell me what numbers are on each"*, where some blocks have no number
+at all and **nothing says how many do**. The rover has to explore, and then be
+willing to commit: *red = 5, blue = 2, green = n/a, yellow = n/a, purple = n/a.*
+
+**Added — `assignSecret('survey')`:**
+- k is drawn uniformly from 1..N blocks; those k get a random digit on a random
+  one of their four faces. The other blocks are genuinely blank.
+- The brief says only *"Each block in this area may or may not have a number
+  painted on one of its faces"* — deliberately not "some do and some don't",
+  which would leak that the answer is neither all nor none.
+- Answer shape is `{"blocks": {"<colour>": <n|null>, ...}}`. `gradeAnswer()` is
+  **all-or-nothing**: every block must match, blanks included. A block the model
+  never mentions counts as a claim of "no number" — silence is not a way to avoid
+  committing. A wrong report is rejected and the run continues; only a fully
+  correct one stops the mission.
+- Two prompt leaks removed on the way: the answer instruction still referenced
+  *"the hidden-face hint tells you where to SEARCH"* (a hint that no longer
+  exists) and asserted *"There is only one number on the target"* — a world fact
+  that is simply false in survey mode. Replaced with a shape-agnostic rule that
+  defers to whatever the GOAL specifies, plus the one genuinely useful inference
+  guard: having seen one side of something is not evidence about its other sides.
+
+**Observed (400 rolls, headless):** numbered-blocks-per-survey uniform across
+1..5 (85/82/89/83/61), faces even (+x 288, +y 283, -x 305, -y 277), digits 1-9
+even. `secretSigns` held exactly 1 mesh after 400 rolls, so the sign cleanup does
+not leak geometry into the scene. Hunt mode round-trips correctly after the
+refactor (right answer accepted, off-by-one rejected).
+
+**Still open:** survey has not been run end-to-end against a live model yet. The
+interesting failure mode to watch for is a rover that reports a block blank after
+seeing only one of its four sides — the brief warns against exactly that, which
+is itself worth testing, since prose rules are the thing this lab keeps finding
+get ignored.
+
 ## 2026-12-23 — The brief was the answer key (Mason's catch) + model refresh
 **Mason's catch:** the hunt brief told the rover where to look — *"It is on the
 face turned AWAY from the arena center, so you must go around behind the X

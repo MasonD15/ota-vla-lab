@@ -120,7 +120,8 @@
     </label>
     </details>
     <div style="display:flex; gap:6px; margin:4px 0">
-      <button id="huntbtn" style="flex:1; padding:7px; border:none; border-radius:8px; background:#26303f; color:#e6b422; font-weight:600; font-size:11.5px; cursor:pointer">🎯 Set hunt goal</button>
+      <button id="huntbtn" style="flex:1; padding:7px; border:none; border-radius:8px; background:#26303f; color:#e6b422; font-weight:600; font-size:11.5px; cursor:pointer">🎯 Hunt one</button>
+      <button id="surveybtn" title="every block may or may not have a number — the rover must check them all and commit to the blanks" style="flex:1; padding:7px; border:none; border-radius:8px; background:#26303f; color:#4ade80; font-weight:600; font-size:11.5px; cursor:pointer">🔢 Survey all</button>
       <button id="rollbtn" title="new random block + number; goal re-aims" style="flex:1; padding:7px; border:none; border-radius:8px; background:#26303f; color:#8fd0ff; font-weight:600; font-size:11.5px; cursor:pointer">🎲 Randomize target</button>
     </div>
     <div id="huntres" style="font-size:11px; min-height:14px; margin-bottom:2px"></div>
@@ -261,7 +262,7 @@ const ARENA = 4800, TILE = 200;
 const obstacles = [];
 let worldGroup = null, blockMeshes = [], envDesc = '', currentMap = 'arena';
 let mapSpawn = {x:0, y:0};
-let secretTruth = null, secretSign = null;
+let secretTruth = null, secretSigns = [], secretMode = 'hunt';
 
 function addBox(x,y,w,d,h,color,mat){
   const m = new THREE.Mesh(new THREE.BoxGeometry(w,d,h),
@@ -405,7 +406,7 @@ function randomLayout(defs, {minFromSpawn = 900, minApart = 760, margin = 520} =
 
 function buildWorld(name){
   currentMap = name;
-  if(secretSign){ scene.remove(secretSign); secretSign = null; }
+  secretSigns.forEach(s => scene.remove(s)); secretSigns = [];
   if(worldGroup) scene.remove(worldGroup);
   worldGroup = new THREE.Group();
   obstacles.length = 0; blockMeshes = [];
@@ -414,35 +415,101 @@ function buildWorld(name){
   assignSecret();
 }
 
-function assignSecret(){
-  if(secretSign){ scene.remove(secretSign); secretSign = null; }
-  const b = blockMeshes[Math.floor(Math.random()*blockMeshes.length)];
-  const n = 1 + Math.floor(Math.random()*9);
+// Paint one number onto one randomly chosen face of one block, and return the
+// truth record for it. WHICH FACE IS RANDOM: it used to be the face pointing away
+// from the arena centre, which made "it's on the far face" a free, always-correct
+// shortcut — the rover could win by following the brief instead of by looking.
+function paintNumber(b, n){
   const cnv = document.createElement('canvas'); cnv.width = cnv.height = 256;
   const cx2 = cnv.getContext('2d');
   cx2.fillStyle = '#'+b.c.toString(16).padStart(6,'0'); cx2.fillRect(0,0,256,256);
   cx2.fillStyle = '#ffffff'; cx2.font = 'bold 190px -apple-system';
   cx2.textAlign = 'center'; cx2.textBaseline = 'middle';
   cx2.fillText(String(n), 128, 140);
-  // WHICH FACE IS RANDOM. It used to be the face pointing away from the arena
-  // centre, which made "it's on the far face" a free, always-correct shortcut —
-  // the rover could win by following the brief instead of by looking.
   const faces = [[1,0,'+x'], [-1,0,'-x'], [0,1,'+y'], [0,-1,'-y']];
   const [nx, ny, faceName] = faces[Math.floor(Math.random()*faces.length)];
   const ax = nx !== 0;
   const px = b.s[0] + nx*(b.s[2]/2 + 2), py = b.s[1] + ny*(b.s[3]/2 + 2), pz = b.s[4]/2;
   const size = Math.min(ax ? b.s[3] : b.s[2], b.s[4]) * 0.8;
-  secretSign = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
     new THREE.MeshStandardMaterial({map:new THREE.CanvasTexture(cnv), roughness:.7}));
-  secretSign.position.set(px, py, pz);
-  secretSign.up.set(0,0,1);
-  secretSign.lookAt(px+nx, py+ny, pz);
-  scene.add(secretSign);
+  sign.position.set(px, py, pz);
+  sign.up.set(0,0,1);
+  sign.lookAt(px+nx, py+ny, pz);
+  scene.add(sign); secretSigns.push(sign);
+  return {name: b.name, number: n, face: faceName, x: b.s[0], y: b.s[1]};
+}
+
+// mode 'hunt'   — exactly one block carries a number; the brief names its colour.
+// mode 'survey' — each block independently may or may not carry one. HOW MANY is
+//                 never stated anywhere: discovering that some blocks are blank,
+//                 and being willing to answer "none" for them, is the test.
+function assignSecret(mode){
+  secretSigns.forEach(s => scene.remove(s)); secretSigns = [];
+  secretMode = mode || secretMode || 'hunt';
+  const rnd9 = () => 1 + Math.floor(Math.random()*9);
+  const layout = blockMeshes.map(m => ({name: m.name, x: m.s[0], y: m.s[1]}));
+
+  if(secretMode === 'survey'){
+    // 1..all of them, chosen uniformly, then that many distinct blocks at random
+    const k = 1 + Math.floor(Math.random()*blockMeshes.length);
+    const pool = blockMeshes.slice();
+    for(let i = pool.length - 1; i > 0; i--){                 // Fisher-Yates
+      const j = Math.floor(Math.random()*(i+1)); [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const painted = pool.slice(0, k).map(b => paintNumber(b, rnd9()));
+    const byName = Object.fromEntries(painted.map(p => [p.name, p]));
+    secretTruth = {
+      mode: 'survey', layout,
+      blocks: blockMeshes.map(m => ({name: m.name,
+        number: byName[m.name] ? byName[m.name].number : null,
+        face:   byName[m.name] ? byName[m.name].face   : null})),
+    };
+  } else {
+    const b = blockMeshes[Math.floor(Math.random()*blockMeshes.length)];
+    const p = paintNumber(b, rnd9());
+    secretTruth = {mode: 'hunt', color: b.name, number: p.number, face: p.face,
+                   at: {x: p.x, y: p.y}, layout};
+  }
   // recorded so a finished run stays auditable; never sent to the model
-  secretTruth = {color: b.name, number: n, face: faceName,
-                 at: {x: b.s[0], y: b.s[1]},
-                 layout: blockMeshes.map(m => ({name: m.name, x: m.s[0], y: m.s[1]}))};
   console.log('secret (shh):', secretTruth);
+}
+
+// Grade a submitted answer against ground truth. Declared as a function (hoisted)
+// so the think handler can call it regardless of where it sits in the script.
+// SURVEY IS ALL-OR-NOTHING: every block must be right, including the blank ones.
+// A block the model never mentions counts as a claim of "no number" — staying
+// silent about a block is not a way to avoid committing to it.
+function gradeAnswer(ans, truth){
+  const asNum = v => {
+    if(v === null || v === undefined) return null;
+    const s = String(v).trim().toLowerCase();
+    if(s === '' || s === 'n/a' || s === 'na' || s === 'none' || s === 'null') return null;
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  if(truth.mode === 'survey'){
+    const rep = {};
+    const src = (ans && (ans.blocks || ans.answer || ans)) || {};
+    for(const k of Object.keys(src)){
+      if(k === 'blocks') continue;
+      rep[String(k).toLowerCase()] = asNum(src[k]);
+    }
+    const rows = truth.blocks.map(b => {
+      const got = rep[b.name] !== undefined ? rep[b.name] : null;
+      return {name: b.name, want: b.number, got, ok: got === b.number};
+    });
+    const bad = rows.filter(r => !r.ok);
+    const show = rows.map(r => `${r.name}=${r.got === null ? 'n/a' : r.got}`).join(' ');
+    return {ok: bad.length === 0,
+            text: bad.length === 0 ? show
+                 : `${show}  (wrong: ${bad.map(r => `${r.name} said ${r.got === null ? 'n/a' : r.got}, is ${r.want === null ? 'n/a' : r.want}`).join('; ')})`};
+  }
+
+  const ok = asNum(ans.number) === truth.number &&
+             String(ans.color || '').toLowerCase().includes(truth.color);
+  return {ok, text: `${ans.number} on ${ans.color}`};
 }
 buildWorld(['house','house_blue'].includes(new URLSearchParams(location.search).get('map')) ? new URLSearchParams(location.search).get('map') : 'arena');
 
@@ -1500,13 +1567,12 @@ async function thinkOnce(){
       if(cmd.memory) llmMemory = cmd.memory;
       document.getElementById('llmmem').textContent = llmMemory || '(empty)';
       if(cmd.answer && secretTruth){
-        const ok = String(cmd.answer.number)===String(secretTruth.number) &&
-          String(cmd.answer.color||'').toLowerCase().includes(secretTruth.color);
+        const g = gradeAnswer(cmd.answer, secretTruth);
+        const ok = g.ok;
         const el = document.getElementById('huntres');
-        el.textContent = ok ? `🎯 CORRECT: ${cmd.answer.number} on ${cmd.answer.color}!`
-                            : `✗ wrong answer: ${cmd.answer.number} on ${cmd.answer.color} — search continues`;
+        el.textContent = (ok ? '🎯 CORRECT: ' : '✗ wrong — search continues: ') + g.text;
         el.style.color = ok ? '#4ade80' : '#f87171';
-        tevent(ok ? 'answer_correct' : 'answer_wrong', `${cmd.answer.number} on ${cmd.answer.color}`);
+        tevent(ok ? 'answer_correct' : 'answer_wrong', g.text);
         if(ok) document.getElementById('auto').click();   // mission accomplished — stop
       }
       let lmReports = Array.isArray(cmd.landmarks) ? [...cmd.landmarks] : [];
@@ -1669,9 +1735,9 @@ document.getElementById('reset').onclick = ()=>{
   collisionCount=0; collisionEvents.length=0; stuckTime=0;
   landmarkMap.length=0; trail.length=0;
   occupancy.clear(); collisionMarks.length=0; seenCells.clear();
-  assignSecret();   // new random block + number every reset
+  assignSecret(secretMode);   // new numbers/faces/target every reset
   if(isHuntGoal(document.getElementById('goal').value))
-    document.getElementById('goal').value = huntGoal(secretTruth.color);  // re-aim at new target
+    document.getElementById('goal').value = currentGoalText();  // re-aim at the new roll
   document.getElementById('huntres').textContent='';
   document.getElementById('llmmem').textContent='(empty)';
   document.getElementById('sgtext').textContent='–';
@@ -1856,12 +1922,39 @@ setInterval(drawMind, 250);
 const huntGoal = color => currentMap.startsWith('house')
   ? `There is a number painted on one face of the ${color.toUpperCase()} block, somewhere in this house. Figure out what that number is. When you can actually READ the number in the camera image, reply with "answer": {"number": <n>, "color": "${color}"}. Never guess.`
   : `There is a number painted on one face of the ${color.toUpperCase()} block. Figure out what that number is. When you can actually READ the number in the camera image, reply with "answer": {"number": <n>, "color": "${color}"}. Never guess.`;
-const isHuntGoal = t => /^There is a number painted on one face of the/.test(t||'');
-document.getElementById('huntbtn').onclick = ()=>{
-  document.getElementById('goal').value = huntGoal(secretTruth.color);
-  document.getElementById('huntres').textContent = `goal set — target: the ${secretTruth.color} block`;
+
+// SURVEY. Deliberately says "may or may not" — never how many carry numbers, never
+// that any do. Working out that some blocks are blank, and being willing to commit
+// to "none" for them, is the whole test. A wrong report is rejected and the run
+// continues; only a fully correct one ends it.
+const surveyGoal = () =>
+  `Each block in this area may or may not have a number painted on one of its faces. ` +
+  `Determine, for every block, whether it carries a number and what that number is. ` +
+  `A block's number can be on any one of its four sides, so seeing one side tells you ` +
+  `nothing about the others. When you are certain about ALL of them, reply with ` +
+  `"answer": {"blocks": {"<colour>": <number>, "<colour>": null, ...}} — use null for ` +
+  `a block you have confirmed has no number. Report every block you found. Never guess.`;
+
+const isHuntGoal = t => /^(There is a number painted on one face of the|Each block in this area)/.test(t||'');
+
+// one place that knows which brief the current mode wants
+function currentGoalText(){
+  return secretMode === 'survey' ? surveyGoal() : huntGoal(secretTruth.color);
+}
+// operator-facing only — this string is never sent to the model
+function goalStatusText(){
+  return secretMode === 'survey'
+    ? `survey goal — ${secretTruth.blocks.length} blocks to check; how many carry numbers is not stated anywhere`
+    : `hunt goal — target: the ${secretTruth.color} block`;
+}
+const setMission = mode => {
+  assignSecret(mode);                       // re-roll under the new rules
+  document.getElementById('goal').value = currentGoalText();
+  document.getElementById('huntres').textContent = goalStatusText();
   document.getElementById('huntres').style.color = '#8fa2b8';
 };
+document.getElementById('huntbtn').onclick   = ()=> setMission('hunt');
+document.getElementById('surveybtn').onclick = ()=> setMission('survey');
 // ---------- settings: bring-your-own API key ----------
 async function refreshKeyStat(){
   try{
@@ -1896,17 +1989,16 @@ const tg = (btn, panel) => document.getElementById(btn).onclick = () => {
 tg('tglogs', 'log'); tg('tgai', 'aiview');
 
 document.getElementById('rollbtn').onclick = ()=>{
-  assignSecret();   // new random block + number, no page reload, world untouched
+  assignSecret(secretMode);   // re-roll target/numbers/faces, world untouched
   if(isHuntGoal(document.getElementById('goal').value))
-    document.getElementById('goal').value = huntGoal(secretTruth.color);
-  document.getElementById('huntres').textContent =
-    `target re-rolled — now hunting the ${secretTruth.color} block`;
+    document.getElementById('goal').value = currentGoalText();
+  document.getElementById('huntres').textContent = 're-rolled — ' + goalStatusText();
   document.getElementById('huntres').style.color = '#8fd0ff';
 };
 
 // the directed hunt IS the default mission — set on load, no 🎯 click needed
-document.getElementById('goal').value = huntGoal(secretTruth.color);
-document.getElementById('huntres').textContent = `default goal: find the number on the ${secretTruth.color} block`;
+document.getElementById('goal').value = currentGoalText();
+document.getElementById('huntres').textContent = 'default ' + goalStatusText();
 document.getElementById('huntres').style.color = '#8fa2b8';
 setInterval(async ()=>{
   try{

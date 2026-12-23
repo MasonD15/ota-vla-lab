@@ -385,13 +385,13 @@ def sim_think(payload):
     if payload.get("strategy"):
         prompt += ("\n\nSEARCH STRATEGY (assigned for this experiment — follow it consistently):\n"
                    + str(payload["strategy"])[:500])
-    prompt += ('\n\nIf your GOAL asks you to find/identify something, add an extra reply field ONLY '
-               'when you can clearly read/see it in the camera image: "answer": {"number": <int>, '
-               '"color": "<block color>"}. Never guess an answer. EYES BEAT THEORY: a clearly '
-               'LEGIBLE digit on the target object IS the answer — answer immediately, even if '
-               'you believe you are looking at the "wrong" face. The hidden-face hint tells you '
-               'where to SEARCH; it is not a test for rejecting what you can plainly read. There '
-               'is only one number on the target.')
+    prompt += ('\n\nIf your GOAL asks you to report something, add an extra reply field "answer", '
+               'in EXACTLY the shape your GOAL specifies, and ONLY once the camera has actually '
+               'shown you what you are reporting. Never guess an answer, and never infer one from '
+               'what you expected to find. EYES BEAT THEORY: a clearly LEGIBLE digit on an object '
+               'IS evidence about that object — do not reject what you can plainly read because '
+               'it arrived sooner, or on a different side, than you assumed it would. Equally, '
+               'having seen one side of something is not evidence about its other sides.')
     # instructions in the system role, observation in the user role — gpt-4o refused
     # ~2/3 of wall-of-imperatives user prompts; split structure tests 0/3 refusals
     img = payload.get("image")
@@ -497,7 +497,17 @@ def sim_think(payload):
         out["step_done"] = bool(cmd.get("step_done", False))
         out["need_replan"] = bool(cmd.get("need_replan", False))
         ans = cmd.get("answer")
-        if isinstance(ans, dict) and "number" in ans:
+        if isinstance(ans, dict) and isinstance(ans.get("blocks"), dict):
+            # survey form: {"blocks": {"<colour>": <int|null>, ...}} — null means
+            # "I checked it and it has no number", which is a real answer, not a gap.
+            blocks = {}
+            for k, v in list(ans["blocks"].items())[:12]:
+                try:
+                    blocks[str(k)[:24]] = None if v is None else int(v)
+                except (TypeError, ValueError):
+                    blocks[str(k)[:24]] = None
+            out["answer"] = {"blocks": blocks}
+        elif isinstance(ans, dict) and "number" in ans:
             try:
                 out["answer"] = {"number": int(ans["number"]),
                                  "color": str(ans.get("color", ""))[:24]}
