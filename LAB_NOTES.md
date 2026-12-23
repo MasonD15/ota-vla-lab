@@ -1,5 +1,56 @@
 # Robotics Lab — Feature & Performance Notebook
 
+## 2026-12-23 — Bare prompt becomes the default; seeded worlds; A/B harness
+**Mason's call:** the stripped prompt is what the UI should drive. The old models
+and the hand-holding prompt stay in the repo as comparison arms, but an outdated
+structure should not be the thing you interact with.
+
+**Defaults flipped.** `promptMode` now starts `'bare'`; the server defaults
+`prompt_mode` to bare too, and the planner/driver defaults moved off `gpt-4.1`
+and `gpt-4o-mini` onto `gpt-5.6-luna`. The model dropdown leads with current
+models and marks the 2026-09 ones `legacy`. Nothing was deleted: `THINK_PROMPT`
+(full) and every old model remain selectable, because they are the control.
+
+**Seeded worlds (`?seed=N`).** Block layout, target, face and number now come
+from a seeded mulberry32 instead of `Math.random`. This is what makes the
+comparison real: both arms face the SAME worlds, so a difference is the prompt
+and not the draw. Verified: seed 7 twice → identical layout and identical secret;
+seed 8 → different. URL config added alongside it (`?model= ?prompt= ?mission=
+?map= ?auto=1`), plus `window.RUN` as machine-readable run state.
+
+**`tools/ab_runner.py`** launches headless trials and grades them against the
+ground truth the session log already records.
+
+**Two things that cost real time, worth writing down:**
+1. **`--headless=new` cannot run this sim on macOS.** `CVDisplayLinkCreate
+   WithCGDisplay` fails, so there is no vsync source, `requestAnimationFrame`
+   never fires, and the entire sim loop silently stalls — the page loads, nothing
+   ticks, no session is ever logged. Old headless under `--virtual-time-budget`
+   does work: because every think blocks on a real fetch, virtual time pauses
+   there and the think cadence stays close to real pacing.
+2. **Sessions were landing in the wrong project.** `state.json` is gitignored, so
+   a fresh worktree has none, and `active()` falls back to the first project
+   alphabetically — `NewProject1`, not `rover-v1`. Nothing errors; the logs just
+   appear somewhere you are not looking. The harness now scans `projects/*/
+   sessions/` rather than assuming.
+
+**First full bare-prompt run (seed 1, gpt-5.6-luna, 68 thinks, $0.0389):**
+it reproduced the **stuck-scan failure** the scaffolding was built to fix. The
+blue block sat at (103,1809), near due north of spawn. The rover chose to scan
+clockwise, away from it, and ground from 19% to 67% angular coverage **without
+ever leaving (0,0)**. It even reported "blue block, bearing 35, 1500mm" once and
+did not act on it.
+- Ruled out as a harness artifact first: the logged `scene` text describes the
+  checkerboard floor, the green and red blocks and the striped wall with its
+  orange band, headings advance smoothly, coverage climbs and sonar varies. The
+  camera was rendering; the rover genuinely sat still.
+- The two things that would have caught it are exactly what bare drops: the
+  STATIONARY mirror ("from a fixed spot, nothing new will ever enter view") and
+  SCAN DISCIPLINE's "when coverage completes without success, relocate, do not
+  re-scan".
+- This is one seed and one model, and the rover scanned away from the target,
+  which is partly luck. The A/B across seeds is what settles it.
+
 ## 2026-12-23 — BARE PROMPT: does it need the coaching, or just a spec sheet?
 **Mason's question:** why give it a brief at all — drop the situational commentary
 and just tell it about the body it is piloting. THINK_PROMPT was ~2,400 words and

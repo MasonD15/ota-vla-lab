@@ -137,19 +137,20 @@
     <div style="display:flex; gap:6px; align-items:center; margin:2px 0 8px; font-size:11px; color:#8fa2b8">
       <span>🧠 thinker:</span>
       <select id="thinkmodel" style="flex:1; background:#0d1116; color:#dfe7f0; border:1px solid rgba(255,255,255,.12); border-radius:6px; padding:4px; font-size:11px">
-        <option value="gpt-4.1">gpt-4.1 (won the arena · baseline · default)</option>
+        <option value="gpt-5.6-luna">gpt-5.6-luna (default)</option>
         <option value="gpt-6-luna">gpt-6-luna (fastest measured · 1.09s)</option>
-        <option value="gpt-5.6-luna">gpt-5.6-luna (1.50s · slower than 4.1 here)</option>
         <option value="gpt-5.5">gpt-5.5</option>
-        <option value="gpt-4.1-mini">gpt-4.1-mini (fast+cheap · never plots)</option>
-        <option value="gpt-4o-mini">gpt-4o-mini (0/10 digits — avoid)</option>
+        <option value="gpt-6.3-astra">gpt-6.3-astra (reasoning tier starts at low)</option>
+        <option value="gpt-4.1">gpt-4.1 — legacy (won the arena 2026-09)</option>
+        <option value="gpt-4.1-mini">gpt-4.1-mini — legacy (never plots paths)</option>
+        <option value="gpt-4o-mini">gpt-4o-mini — legacy (0/10 digits, avoid)</option>
       </select>
     </div>
     <div style="display:flex; gap:6px; align-items:center; margin-bottom:8px">
       <span style="font-size:10px; text-transform:uppercase; letter-spacing:.08em; color:#6b7a8d">prompt</span>
       <select id="promptmode" title="full = the scaffolding earned from logged failures; bare = body spec only, the model works out the rest" style="flex:1; background:#0d1116; color:#dfe7f0; border:1px solid rgba(255,255,255,.12); border-radius:6px; padding:4px; font-size:11px">
-        <option value="full">full — scaffolded (baseline)</option>
-        <option value="bare">bare — body spec only</option>
+        <option value="bare">bare — body spec only (default)</option>
+        <option value="full">full — 2026-09 scaffolding (legacy baseline)</option>
       </select>
     </div>
     <button id="auto" class="primary">▶ Start autopilot</button>
@@ -269,12 +270,34 @@ const ARENA = 4800, TILE = 200;
 const obstacles = [];
 let worldGroup = null, blockMeshes = [], envDesc = '', currentMap = 'arena';
 let mapSpawn = {x:0, y:0};
+// ---------- run configuration (URL params) + seeded worlds ----------
+// ?seed=N      deterministic block layout, target, faces and numbers
+// ?model=..    thinker model     ?prompt=bare|full    ?mission=hunt|survey
+// ?map=..      world             ?auto=1              start autopilot on load
+// A seed matters for testing: two prompt arms are only comparable if they face
+// the SAME worlds. Without it, we would be measuring luck.
+const RUNCFG = new URLSearchParams(location.search);
+let rngState = 0;
+function seedRng(n){ rngState = (n >>> 0) || 0; }
+// mulberry32 — small, fast, good enough for layout jitter
+function rnd(){
+  if(!rngState) return Math.random();          // unseeded = live randomness
+  rngState |= 0; rngState = (rngState + 0x6D2B79F5) | 0;
+  let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+if(RUNCFG.get('seed')) seedRng(parseInt(RUNCFG.get('seed'), 10));
+
 let secretTruth = null, secretSigns = [], secretMode = 'hunt';
 // 'full' = the scaffolded prompt earned from Aug/Sep 2026 failures.
 // 'bare'  = body spec only: what the rover is, what its instruments mean, what
 //           each action does. No strategy, no doctrine, no mirrors.
 // Declared up here, before anything reads it (this file's TDZ trap is real).
-let promptMode = 'full';
+// BARE IS THE DEFAULT as of 12-23: the scaffolded prompt is a 2026-09 artifact
+// built for gpt-4.1-class models, kept as a comparison arm rather than as the
+// thing you drive every day.
+let promptMode = 'bare';
 
 function addBox(x,y,w,d,h,color,mat){
   const m = new THREE.Mesh(new THREE.BoxGeometry(w,d,h),
@@ -404,8 +427,8 @@ function randomLayout(defs, {minFromSpawn = 900, minApart = 760, margin = 520} =
   const lim = ARENA/2 - margin, placed = [];
   return defs.map(d => {
     for(let t = 0; t < 400; t++){
-      const x = Math.round((Math.random()*2 - 1) * lim),
-            y = Math.round((Math.random()*2 - 1) * lim);
+      const x = Math.round((rnd()*2 - 1) * lim),
+            y = Math.round((rnd()*2 - 1) * lim);
       if(Math.hypot(x - mapSpawn.x, y - mapSpawn.y) < minFromSpawn) continue;
       if(placed.some(p => Math.hypot(p.x - x, p.y - y) < minApart)) continue;
       placed.push({x, y});
@@ -439,7 +462,7 @@ function paintNumber(b, n){
   cx2.textAlign = 'center'; cx2.textBaseline = 'middle';
   cx2.fillText(String(n), 128, 140);
   const faces = [[1,0,'+x'], [-1,0,'-x'], [0,1,'+y'], [0,-1,'-y']];
-  const [nx, ny, faceName] = faces[Math.floor(Math.random()*faces.length)];
+  const [nx, ny, faceName] = faces[Math.floor(rnd()*faces.length)];
   const ax = nx !== 0;
   const px = b.s[0] + nx*(b.s[2]/2 + 2), py = b.s[1] + ny*(b.s[3]/2 + 2), pz = b.s[4]/2;
   const size = Math.min(ax ? b.s[3] : b.s[2], b.s[4]) * 0.8;
@@ -459,15 +482,15 @@ function paintNumber(b, n){
 function assignSecret(mode){
   secretSigns.forEach(s => scene.remove(s)); secretSigns = [];
   secretMode = mode || secretMode || 'hunt';
-  const rnd9 = () => 1 + Math.floor(Math.random()*9);
+  const rnd9 = () => 1 + Math.floor(rnd()*9);
   const layout = blockMeshes.map(m => ({name: m.name, x: m.s[0], y: m.s[1]}));
 
   if(secretMode === 'survey'){
     // 1..all of them, chosen uniformly, then that many distinct blocks at random
-    const k = 1 + Math.floor(Math.random()*blockMeshes.length);
+    const k = 1 + Math.floor(rnd()*blockMeshes.length);
     const pool = blockMeshes.slice();
     for(let i = pool.length - 1; i > 0; i--){                 // Fisher-Yates
-      const j = Math.floor(Math.random()*(i+1)); [pool[i], pool[j]] = [pool[j], pool[i]];
+      const j = Math.floor(rnd()*(i+1)); [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     const painted = pool.slice(0, k).map(b => paintNumber(b, rnd9()));
     const byName = Object.fromEntries(painted.map(p => [p.name, p]));
@@ -478,7 +501,7 @@ function assignSecret(mode){
         face:   byName[m.name] ? byName[m.name].face   : null})),
     };
   } else {
-    const b = blockMeshes[Math.floor(Math.random()*blockMeshes.length)];
+    const b = blockMeshes[Math.floor(rnd()*blockMeshes.length)];
     const p = paintNumber(b, rnd9());
     secretTruth = {mode: 'hunt', color: b.name, number: p.number, face: p.face,
                    at: {x: p.x, y: p.y}, layout};
@@ -1069,6 +1092,11 @@ function flyCam(){
 // THINKER (slow, vision+memory+landmarks) sets subgoals.
 // DRIVER (fast, telemetry-only, no camera) executes them, reports done/blocked.
 let autopilot=false, thinkInflight=false, driveInflight=false;
+// Machine-readable run state. A harness (or you, in the console) can read
+// window.RUN to see how a run is going without scraping the DOM.
+const RUN = {status:'idle', attempts:0, thinks:0, last_answer:null,
+             started_at:null, finished_at:null, error:null};
+window.RUN = RUN;
 let lastThinkT=0, lastThinkLat=null, lastDriveCmdT=0;
 let currentSubgoal='', doneWhen=null, driverStatus='(starting)', actionCheck='';
 let sgStartHeading=0, sgStartT=0, sgTurnAccum=0, sgDistAccum=0;
@@ -1591,6 +1619,10 @@ async function thinkOnce(){
       document.getElementById('llmmem').textContent = llmMemory || '(empty)';
       if(cmd.answer && secretTruth){
         const g = gradeAnswer(cmd.answer, secretTruth);
+        RUN.attempts++;
+        RUN.status = g.ok ? 'success' : 'working';
+        RUN.last_answer = g.text;
+        if(g.ok){ RUN.finished_at = Date.now(); RUN.thinks = sessThinks; }
         const ok = g.ok;
         const el = document.getElementById('huntres');
         el.textContent = (ok ? '🎯 CORRECT: ' : '✗ wrong — search continues: ') + g.text;
@@ -1999,6 +2031,22 @@ document.getElementById('savekey').onclick = async ()=>{
   refreshKeyStat();
 };
 refreshKeyStat();
+// ---------- apply URL configuration, last, once every control exists ----------
+(function applyRunCfg(){
+  const set = (id, v) => { if(v) { const el = document.getElementById(id);
+    if(el && [...el.options].some(o => o.value === v)) el.value = v; } };
+  if(RUNCFG.get('prompt')){ promptMode = RUNCFG.get('prompt'); set('promptmode', promptMode); }
+  set('thinkmodel', RUNCFG.get('model'));
+  if(RUNCFG.get('mission') === 'survey' || RUNCFG.get('mission') === 'hunt'){
+    assignSecret(RUNCFG.get('mission'));
+    document.getElementById('goal').value = currentGoalText();
+  }
+  if(RUNCFG.get('auto')){
+    RUN.started_at = Date.now(); RUN.status = 'working';
+    setTimeout(() => document.getElementById('auto').click(), 800);
+  }
+})();
+
 document.getElementById('promptmode').value = promptMode;
 document.getElementById('promptmode').onchange = e => {
   promptMode = e.target.value;

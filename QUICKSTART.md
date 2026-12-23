@@ -74,9 +74,24 @@ And three worlds in the map dropdown:
 | `house floor (rooms + furniture)` | walls that cast real vision shadows, doorways, furniture traps. The current frontier. |
 | `house — AMBIGUOUS (every block is blue)` | the rover must discover that "the blue block" is six blocks and verify candidates itself. |
 
-Leave the thinker model on **gpt-4.1**. Model choice here is a capability cliff,
-not a dial — `gpt-4o-mini` hallucinated digits 10 times out of 10 in our
-benchmarks.
+Two dropdowns set how the rover thinks:
+
+- **thinker model** — defaults to `gpt-5.6-luna`. The 2026-09 models are still
+  there, marked `legacy`; model choice is a capability cliff, not a dial
+  (`gpt-4o-mini` hallucinated digits 10 times out of 10 in our benchmarks).
+- **prompt** — `bare` (default) tells the rover what its body is, what its
+  instruments mean and what each action does, and nothing else. `full` is the
+  2026-09 scaffolding: search discipline, orbit recipe, contact-escape, and the
+  code-written situation mirrors. Keep it to compare against.
+
+To run the two arms against each other on identical worlds:
+
+```bash
+python3 tools/ab_runner.py --seeds 1,2,3 --arms bare,full --model gpt-5.6-luna
+```
+
+`?seed=N` makes a world reproducible — same layout, same target, same face, same
+number — so a difference between arms is the prompt and not the draw.
 
 ## 5. Press ▶ Start autopilot
 

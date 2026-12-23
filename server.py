@@ -161,7 +161,7 @@ def sim_plan(payload):
     user_content = ([{"type": "text", "text": "Current camera view attached. Reply with the JSON."},
                      {"type": "image_url", "image_url": {"url": img, "detail": "low"}}]
                     if img else "No camera frame. Reply with the JSON.")
-    body = _mk_body(payload.get("model") or "gpt-4.1",
+    body = _mk_body(payload.get("model") or "gpt-5.6-luna",
                     [{"role": "system", "content": prompt},
                      {"role": "user", "content": user_content}], 500)
     t0 = time.time()
@@ -441,7 +441,7 @@ def sim_think(payload):
     # "bare" = body spec only (THINK_PROMPT_BARE); "full" = the earned scaffolding.
     # Kept switchable rather than replaced, so the September baseline stays runnable
     # and the two can be compared on the same randomised world.
-    bare = str(payload.get("prompt_mode") or "full").lower() == "bare"
+    bare = str(payload.get("prompt_mode") or "bare").lower() == "bare"
     prompt = (THINK_PROMPT_BARE if bare else THINK_PROMPT).format(
         goal=payload.get("goal") or "Explore.",
         subgoal=payload.get("current_action") or payload.get("subgoal") or "(none yet)",
@@ -495,7 +495,7 @@ def sim_think(payload):
                   {"type": "image_url", "image_url": {"url": map_img, "detail": "low"}}]
     parts += [{"type": "text", "text": "Reply with the JSON."}]
     user_content = parts
-    body = _mk_body(payload.get("model") or "gpt-4o-mini",
+    body = _mk_body(payload.get("model") or "gpt-5.6-luna",
                     [{"role": "system", "content": prompt},
                      {"role": "user", "content": user_content}], 480)
     t0 = time.time()
@@ -644,7 +644,7 @@ def sim_drive_fast(payload):
                      if payload.get("guards")
                      else "NO code safety stops exist: command into an obstacle and the rover WILL hit it."),
         telemetry=json.dumps(sensors))
-    body = _mk_body(payload.get("model") or "gpt-4o-mini",
+    body = _mk_body(payload.get("model") or "gpt-5.6-luna",
                     [{"role": "system", "content": prompt},   # TEXT ONLY — no image
                      {"role": "user", "content": "Reply with the JSON."}], 60)
     t0 = time.time()
@@ -791,7 +791,7 @@ def sim_drive(payload):
                                  telemetry=json.dumps(sensors, indent=2),
                                  memory=memory, history=history,
                                  cam_pan=sensors.get("cam_pan_deg", 0))
-    body = _mk_body(payload.get("model") or "gpt-4o-mini",
+    body = _mk_body(payload.get("model") or "gpt-5.6-luna",
                     [{"role": "user", "content": [
                         {"type": "text", "text": prompt},
                         {"type": "image_url", "image_url": {"url": payload["image"], "detail": "low"}},
