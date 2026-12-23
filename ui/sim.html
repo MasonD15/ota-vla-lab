@@ -63,6 +63,39 @@
 </style>
 </head>
 <body>
+
+<!-- first-run: only shown when no API key is configured (see JS at end of script) -->
+<div id="firstrun" style="display:none; position:fixed; inset:0; z-index:100;
+     background:rgba(6,8,12,.78); backdrop-filter:blur(6px); align-items:center; justify-content:center">
+  <div class="panel" style="width:430px; max-width:calc(100vw - 32px); padding:22px; font-size:12.5px; line-height:1.55">
+    <div style="font-size:10px; text-transform:uppercase; letter-spacing:.09em; color:#e6b422; margin-bottom:6px">Start here</div>
+    <h1 style="font-size:17px; color:#fff; margin-bottom:8px">Paste a key, press go</h1>
+    <p style="color:#8fa2b8; margin-bottom:14px">This rover has no trained policy network. Its brain is a live
+      LLM call over the internet, a few seconds apart. Add your own OpenAI API key and it drives itself.</p>
+
+    <input type="password" id="frkey" placeholder="sk-proj-..." autocomplete="off" spellcheck="false"
+      style="width:100%; background:#0d1116; color:#dfe7f0; border:1px solid rgba(255,255,255,.14);
+             border-radius:8px; padding:10px; font-size:12px; font-family:ui-monospace,monospace">
+    <button id="frsave" class="primary" style="width:100%; margin-top:8px; padding:11px; font-size:13px">
+      Save key &amp; start autopilot</button>
+    <div id="frstat" style="font-size:11px; margin-top:7px; color:#f2a93b; min-height:15px"></div>
+
+    <div style="color:#5f7188; font-size:11px; margin-top:10px; line-height:1.7">
+      Need one? <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener"
+        style="color:#3b82f6">platform.openai.com/api-keys</a> &rarr; Create new secret key.<br>
+      Stored locally in <code style="color:#8fa2b8">config.json</code> (gitignored). Sent only to api.openai.com.<br>
+      Costs about <b style="color:#8fa2b8">2 cents</b> for a full 2-minute hunt.
+    </div>
+
+    <div style="margin-top:14px; padding-top:12px; border-top:1px solid rgba(255,255,255,.08);
+                display:flex; justify-content:space-between; font-size:11px">
+      <a href="https://github.com/MasonD15/ota-vla-lab/blob/main/QUICKSTART.md" target="_blank" rel="noopener"
+         style="color:#3b82f6">Full quickstart &amp; troubleshooting</a>
+      <a href="#" id="frskip" style="color:#5f7188">Look around without a key</a>
+    </div>
+  </div>
+</div>
+
 <div id="app">
   <div id="jserr" style="display:none; position:absolute; bottom:0; left:0; right:0; z-index:99; background:#7f1d1d; color:#fecaca; font-size:11px; padding:6px 10px; font-family:ui-monospace,monospace"></div>
   <div id="tabwarn" style="display:none; position:absolute; top:0; left:0; right:0; z-index:99; background:#7f1d1d; color:#fecaca; text-align:center; font-size:12px; padding:6px; font-weight:700">⚠ ANOTHER SIM TAB IS ACTIVE — close it: multiple tabs corrupt session logs and fight over the rover</div>
@@ -87,7 +120,8 @@
     </label>
     </details>
     <div style="display:flex; gap:6px; margin:4px 0">
-      <button id="huntbtn" style="flex:1; padding:7px; border:none; border-radius:8px; background:#26303f; color:#e6b422; font-weight:600; font-size:11.5px; cursor:pointer">🎯 Set hunt goal</button>
+      <button id="huntbtn" style="flex:1; padding:7px; border:none; border-radius:8px; background:#26303f; color:#e6b422; font-weight:600; font-size:11.5px; cursor:pointer">🎯 Hunt one</button>
+      <button id="surveybtn" title="every block may or may not have a number — the rover must check them all and commit to the blanks" style="flex:1; padding:7px; border:none; border-radius:8px; background:#26303f; color:#4ade80; font-weight:600; font-size:11.5px; cursor:pointer">🔢 Survey all</button>
       <button id="rollbtn" title="new random block + number; goal re-aims" style="flex:1; padding:7px; border:none; border-radius:8px; background:#26303f; color:#8fd0ff; font-weight:600; font-size:11.5px; cursor:pointer">🎲 Randomize target</button>
     </div>
     <div id="huntres" style="font-size:11px; min-height:14px; margin-bottom:2px"></div>
@@ -103,10 +137,20 @@
     <div style="display:flex; gap:6px; align-items:center; margin:2px 0 8px; font-size:11px; color:#8fa2b8">
       <span>🧠 thinker:</span>
       <select id="thinkmodel" style="flex:1; background:#0d1116; color:#dfe7f0; border:1px solid rgba(255,255,255,.12); border-radius:6px; padding:4px; font-size:11px">
-        <option value="gpt-4.1">gpt-4.1 (plots mind's-eye paths 1/1 · default)</option>
-        <option value="gpt-5-mini">gpt-5-mini (best digits · plots 1/2)</option>
-        <option value="gpt-4.1-mini">gpt-4.1-mini (fast+cheap · never plots)</option>
-        <option value="gpt-4o-mini">gpt-4o-mini (0/10 digits — avoid)</option>
+        <option value="gpt-5.6-luna">gpt-5.6-luna (default)</option>
+        <option value="gpt-6-luna">gpt-6-luna (fastest measured · 1.09s)</option>
+        <option value="gpt-5.5">gpt-5.5</option>
+        <option value="gpt-6.3-astra">gpt-6.3-astra (reasoning tier starts at low)</option>
+        <option value="gpt-4.1">gpt-4.1 — legacy (won the arena 2026-09)</option>
+        <option value="gpt-4.1-mini">gpt-4.1-mini — legacy (never plots paths)</option>
+        <option value="gpt-4o-mini">gpt-4o-mini — legacy (0/10 digits, avoid)</option>
+      </select>
+    </div>
+    <div style="display:flex; gap:6px; align-items:center; margin-bottom:8px">
+      <span style="font-size:10px; text-transform:uppercase; letter-spacing:.08em; color:#6b7a8d">prompt</span>
+      <select id="promptmode" title="full = the scaffolding earned from logged failures; bare = body spec only, the model works out the rest" style="flex:1; background:#0d1116; color:#dfe7f0; border:1px solid rgba(255,255,255,.12); border-radius:6px; padding:4px; font-size:11px">
+        <option value="bare">bare — body spec only (default)</option>
+        <option value="full">full — 2026-09 scaffolding (legacy baseline)</option>
       </select>
     </div>
     <button id="auto" class="primary">▶ Start autopilot</button>
@@ -226,7 +270,34 @@ const ARENA = 4800, TILE = 200;
 const obstacles = [];
 let worldGroup = null, blockMeshes = [], envDesc = '', currentMap = 'arena';
 let mapSpawn = {x:0, y:0};
-let secretTruth = null, secretSign = null;
+// ---------- run configuration (URL params) + seeded worlds ----------
+// ?seed=N      deterministic block layout, target, faces and numbers
+// ?model=..    thinker model     ?prompt=bare|full    ?mission=hunt|survey
+// ?map=..      world             ?auto=1              start autopilot on load
+// A seed matters for testing: two prompt arms are only comparable if they face
+// the SAME worlds. Without it, we would be measuring luck.
+const RUNCFG = new URLSearchParams(location.search);
+let rngState = 0;
+function seedRng(n){ rngState = (n >>> 0) || 0; }
+// mulberry32 — small, fast, good enough for layout jitter
+function rnd(){
+  if(!rngState) return Math.random();          // unseeded = live randomness
+  rngState |= 0; rngState = (rngState + 0x6D2B79F5) | 0;
+  let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+if(RUNCFG.get('seed')) seedRng(parseInt(RUNCFG.get('seed'), 10));
+
+let secretTruth = null, secretSigns = [], secretMode = 'hunt';
+// 'full' = the scaffolded prompt earned from Aug/Sep 2026 failures.
+// 'bare'  = body spec only: what the rover is, what its instruments mean, what
+//           each action does. No strategy, no doctrine, no mirrors.
+// Declared up here, before anything reads it (this file's TDZ trap is real).
+// BARE IS THE DEFAULT as of 12-23: the scaffolded prompt is a 2026-09 artifact
+// built for gpt-4.1-class models, kept as a comparison arm rather than as the
+// thing you drive every day.
+let promptMode = 'bare';
 
 function addBox(x,y,w,d,h,color,mat){
   const m = new THREE.Mesh(new THREE.BoxGeometry(w,d,h),
@@ -268,13 +339,13 @@ function buildArena(){
   const W=30;
   addBox(0,  ARENA/2, ARENA, W, 220, 0, wallMat); addBox(0, -ARENA/2, ARENA, W, 220, 0, wallMat);
   addBox( ARENA/2, 0, W, ARENA, 220, 0, wallMat); addBox(-ARENA/2, 0, W, ARENA, 220, 0, wallMat);
-  buildBlocks([
+  buildBlocks(randomLayout([
     {name:'red',    c:0xe03030, s:[-1200,600,220,220,200]},
     {name:'blue',   c:0x2f6fe0, s:[1000,-900,260,180,160]},
     {name:'green',  c:0x2fb14c, s:[400,1100,180,260,240]},
     {name:'yellow', c:0xe6b422, s:[-700,-1300,240,240,180]},
     {name:'purple', c:0x9a4bdc, s:[1500,1000,200,200,220]},
-  ]);
+  ]));
 }
 
 // ---------- map: house floor (rooms, doorways, furniture clutter) ----------
@@ -348,9 +419,29 @@ function buildBlocks(defs){
   blockMeshes = defs.map(b => ({...b, mesh: addBox(b.s[0],b.s[1],b.s[2],b.s[3],b.s[4], b.c)}));
 }
 
+// Scatter blocks at random each session. The authored coordinates become nothing
+// but a fallback — nothing about where anything is can be learned from the prompt,
+// the map name, or a previous run. Rejection-sampled so blocks never overlap each
+// other, crowd the spawn point, or sit close enough to a wall to be unreachable.
+function randomLayout(defs, {minFromSpawn = 900, minApart = 760, margin = 520} = {}){
+  const lim = ARENA/2 - margin, placed = [];
+  return defs.map(d => {
+    for(let t = 0; t < 400; t++){
+      const x = Math.round((rnd()*2 - 1) * lim),
+            y = Math.round((rnd()*2 - 1) * lim);
+      if(Math.hypot(x - mapSpawn.x, y - mapSpawn.y) < minFromSpawn) continue;
+      if(placed.some(p => Math.hypot(p.x - x, p.y - y) < minApart)) continue;
+      placed.push({x, y});
+      return {...d, s:[x, y, d.s[2], d.s[3], d.s[4]]};
+    }
+    placed.push({x: d.s[0], y: d.s[1]});
+    return d;                      // couldn't place it — keep the authored spot
+  });
+}
+
 function buildWorld(name){
   currentMap = name;
-  if(secretSign){ scene.remove(secretSign); secretSign = null; }
+  secretSigns.forEach(s => scene.remove(s)); secretSigns = [];
   if(worldGroup) scene.remove(worldGroup);
   worldGroup = new THREE.Group();
   obstacles.length = 0; blockMeshes = [];
@@ -359,29 +450,106 @@ function buildWorld(name){
   assignSecret();
 }
 
-function assignSecret(){
-  if(secretSign){ scene.remove(secretSign); secretSign = null; }
-  const b = blockMeshes[Math.floor(Math.random()*blockMeshes.length)];
-  const n = 1 + Math.floor(Math.random()*9);
+// Paint one number onto one randomly chosen face of one block, and return the
+// truth record for it. WHICH FACE IS RANDOM: it used to be the face pointing away
+// from the arena centre, which made "it's on the far face" a free, always-correct
+// shortcut — the rover could win by following the brief instead of by looking.
+function paintNumber(b, n){
   const cnv = document.createElement('canvas'); cnv.width = cnv.height = 256;
   const cx2 = cnv.getContext('2d');
   cx2.fillStyle = '#'+b.c.toString(16).padStart(6,'0'); cx2.fillRect(0,0,256,256);
   cx2.fillStyle = '#ffffff'; cx2.font = 'bold 190px -apple-system';
   cx2.textAlign = 'center'; cx2.textBaseline = 'middle';
   cx2.fillText(String(n), 128, 140);
-  const ax = Math.abs(b.s[0]) >= Math.abs(b.s[1]);
-  const nx = ax ? (b.s[0] > 0 ? 1 : -1) : 0;
-  const ny = ax ? 0 : (b.s[1] > 0 ? 1 : -1);
+  const faces = [[1,0,'+x'], [-1,0,'-x'], [0,1,'+y'], [0,-1,'-y']];
+  const [nx, ny, faceName] = faces[Math.floor(rnd()*faces.length)];
+  const ax = nx !== 0;
   const px = b.s[0] + nx*(b.s[2]/2 + 2), py = b.s[1] + ny*(b.s[3]/2 + 2), pz = b.s[4]/2;
   const size = Math.min(ax ? b.s[3] : b.s[2], b.s[4]) * 0.8;
-  secretSign = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
     new THREE.MeshStandardMaterial({map:new THREE.CanvasTexture(cnv), roughness:.7}));
-  secretSign.position.set(px, py, pz);
-  secretSign.up.set(0,0,1);
-  secretSign.lookAt(px+nx, py+ny, pz);
-  scene.add(secretSign);
-  secretTruth = {color: b.name, number: n};
+  sign.position.set(px, py, pz);
+  sign.up.set(0,0,1);
+  sign.lookAt(px+nx, py+ny, pz);
+  scene.add(sign); secretSigns.push(sign);
+  return {name: b.name, number: n, face: faceName, x: b.s[0], y: b.s[1]};
+}
+
+// mode 'hunt'   — exactly one block carries a number; the brief names its colour.
+// mode 'survey' — each block independently may or may not carry one. HOW MANY is
+//                 never stated anywhere: discovering that some blocks are blank,
+//                 and being willing to answer "none" for them, is the test.
+function assignSecret(mode){
+  secretSigns.forEach(s => scene.remove(s)); secretSigns = [];
+  secretMode = mode || secretMode || 'hunt';
+  const rnd9 = () => 1 + Math.floor(rnd()*9);
+  const layout = blockMeshes.map(m => ({name: m.name, x: m.s[0], y: m.s[1]}));
+
+  if(secretMode === 'survey'){
+    // 1..all of them, chosen uniformly, then that many distinct blocks at random
+    const k = 1 + Math.floor(rnd()*blockMeshes.length);
+    const pool = blockMeshes.slice();
+    for(let i = pool.length - 1; i > 0; i--){                 // Fisher-Yates
+      const j = Math.floor(rnd()*(i+1)); [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const painted = pool.slice(0, k).map(b => paintNumber(b, rnd9()));
+    const byName = Object.fromEntries(painted.map(p => [p.name, p]));
+    secretTruth = {
+      mode: 'survey', layout,
+      blocks: blockMeshes.map(m => ({name: m.name,
+        number: byName[m.name] ? byName[m.name].number : null,
+        face:   byName[m.name] ? byName[m.name].face   : null})),
+    };
+  } else {
+    const b = blockMeshes[Math.floor(rnd()*blockMeshes.length)];
+    const p = paintNumber(b, rnd9());
+    secretTruth = {mode: 'hunt', color: b.name, number: p.number, face: p.face,
+                   at: {x: p.x, y: p.y}, layout};
+  }
+  // recorded so a finished run stays auditable; never sent to the model
   console.log('secret (shh):', secretTruth);
+}
+
+// Grade a submitted answer against ground truth. Declared as a function (hoisted)
+// so the think handler can call it regardless of where it sits in the script.
+// SURVEY IS ALL-OR-NOTHING: every block must be right, including the blank ones.
+// A block the model never mentions counts as a claim of "no number" — staying
+// silent about a block is not a way to avoid committing to it.
+function gradeAnswer(ans, truth){
+  // The brief no longer tells the model how to say "this one has nothing on it",
+  // so it may say that any way it likes — null, "n/a", "none", "no number",
+  // "blank", "-", or by leaving the block out entirely. Anything without a digit
+  // in it reads as a claim of "no number"; anything with one reads as that digit.
+  const asNum = v => {
+    if(v === null || v === undefined) return null;
+    const m = String(v).match(/-?\d+/);
+    return m ? parseInt(m[0], 10) : null;
+  };
+
+  if(truth.mode === 'survey'){
+    const rep = {}, raw = (ans && ans.raw) || {};
+    const src = (ans && (ans.blocks || ans.answer || ans)) || {};
+    for(const k of Object.keys(src)){
+      if(k === 'blocks' || k === 'raw') continue;
+      rep[String(k).toLowerCase()] = asNum(src[k]);
+    }
+    const shown = n => n === null ? 'none' : n;
+    const rows = truth.blocks.map(b => {
+      const seen = rep[b.name] !== undefined;
+      const got = seen ? rep[b.name] : null;      // never mentioned == claimed none
+      return {name: b.name, want: b.number, got, ok: got === b.number,
+              said: seen ? (raw[b.name] !== undefined ? raw[b.name] : got) : '(omitted)'};
+    });
+    const bad = rows.filter(r => !r.ok);
+    const show = rows.map(r => `${r.name}=${shown(r.got)}`).join(' ');
+    return {ok: bad.length === 0,
+            text: bad.length === 0 ? show
+                 : `${show}  (wrong: ${bad.map(r => `${r.name} said ${JSON.stringify(r.said)}, is ${shown(r.want)}`).join('; ')})`};
+  }
+
+  const ok = asNum(ans.number) === truth.number &&
+             String(ans.color || '').toLowerCase().includes(truth.color);
+  return {ok, text: `${ans.number} on ${ans.color}`};
 }
 buildWorld(['house','house_blue'].includes(new URLSearchParams(location.search).get('map')) ? new URLSearchParams(location.search).get('map') : 'arena');
 
@@ -924,6 +1092,11 @@ function flyCam(){
 // THINKER (slow, vision+memory+landmarks) sets subgoals.
 // DRIVER (fast, telemetry-only, no camera) executes them, reports done/blocked.
 let autopilot=false, thinkInflight=false, driveInflight=false;
+// Machine-readable run state. A harness (or you, in the console) can read
+// window.RUN to see how a run is going without scraping the DOM.
+const RUN = {status:'idle', attempts:0, thinks:0, last_answer:null,
+             started_at:null, finished_at:null, error:null};
+window.RUN = RUN;
 let lastThinkT=0, lastThinkLat=null, lastDriveCmdT=0;
 let currentSubgoal='', doneWhen=null, driverStatus='(starting)', actionCheck='';
 let sgStartHeading=0, sgStartT=0, sgTurnAccum=0, sgDistAccum=0;
@@ -1202,6 +1375,11 @@ function tevent(type, detail){
 
 // code-assessed situation headline: salient, deterministic, can't hallucinate
 function situation(){
+  // In BARE mode the rover gets hard physics only. Everything below guarded by
+  // `editorial` is this code interpreting the situation FOR the model — telling it
+  // an approach is not working, that a label is a phantom, that it should answer
+  // now. That is the scaffolding under test, so the bare arm does without it.
+  const editorial = promptMode !== 'bare';
   const parts = [];
   const front = noseUS(0);
   if(colliding) parts.push("IN CONTACT with an obstacle RIGHT NOW");
@@ -1212,7 +1390,7 @@ function situation(){
   const rm = recentMotion();
   if(rm.rotated_deg_15s > 360 && rm.advanced_mm_15s < 150)
     parts.push(`SPINNING IN PLACE (${rm.rotated_deg_15s} deg rotated, only ${rm.advanced_mm_15s}mm net movement)`);
-  if(rejectStreak >= 3) parts.push(`${rejectStreak} CONSECUTIVE PATH REJECTIONS: per your own map, the route you keep attempting may be impassable — reconsider the approach entirely (different side, farther vantage, or observe from where a path CAN reach)`);
+  if(rejectStreak >= 3) editorial && parts.push(`${rejectStreak} CONSECUTIVE PATH REJECTIONS: per your own map, the route you keep attempting may be impassable — reconsider the approach entirely (different side, farther vantage, or observe from where a path CAN reach)`);
   for(const k of landmarkMap){
     const dk = Math.hypot(k.x-state.x, k.y-state.y);
     if(dk > 700) continue;
@@ -1220,13 +1398,13 @@ function situation(){
     for(const c of occupancy.values())
       if(Math.hypot(c.x-k.x, c.y-k.y) < 300){ clusterNear = true; break; }
     const seen = seenCells.has(Math.round(k.x/SEEN_CELL)+","+Math.round(k.y/SEEN_CELL));
-    if(!clusterNear && seen){
+    if(!clusterNear && seen && editorial){
       parts.push(`PHANTOM SUSPECT: your map places "${k.label}" only ${Math.round(dk)}mm away, but that spot is OBSERVED-EMPTY (no geometry there) — the label is misplaced; forget it or re-report it where it actually is`);
       break;
     }
   }
   const lastMove = trail.length ? trail[trail.length-1][2] : null;
-  if(lastMove && performance.now()-lastMove > 40000)
+  if(lastMove && performance.now()-lastMove > 40000 && editorial)
     parts.push(`STATIONARY ${Math.round((performance.now()-lastMove)/1000)}s: you have not relocated — from a fixed spot, nothing new will ever enter view`);
   // trail-crossing mirror: factual, ontology-free — "you stood here before"
   const oldCross = trail.find(pt => pt[2] && performance.now()-pt[2] > 45000 &&
@@ -1234,9 +1412,9 @@ function situation(){
   if(oldCross) parts.push(`TRAIL CROSSING: you last stood within 300mm of this spot ~${Math.round((performance.now()-oldCross[2])/1000)}s ago`);
   const recentHits = thinkerEvents.filter(e => e.type==='collision' && performance.now()-e.t < 20000).length;
   if(recentHits) parts.push(`${recentHits} collision(s) in the last 20s`);
-  if(sgRepeat >= 3) parts.push(`REPEATING YOURSELF: same subgoal ${sgRepeat+1}x with zero progress — this approach is NOT WORKING, do something different`);
+  if(sgRepeat >= 3) editorial && parts.push(`REPEATING YOURSELF: same subgoal ${sgRepeat+1}x with zero progress — this approach is NOT WORKING, do something different`);
   // scene-digit watchdog: its own scene reported a readable digit — don't drive past
-  const goalTxt = document.getElementById('goal').value || '';
+  const goalTxt = editorial ? (document.getElementById('goal').value || '') : '';
   const tgtColor = (goalTxt.match(/the (RED|BLUE|GREEN|YELLOW|PURPLE) block/i)||[])[1];
   if(tgtColor && /\b(digit|number)\s*['"]?\d/i.test(lastScene||''))
     parts.push(`YOUR OWN SCENE READ A DIGIT near the ${tgtColor.toLowerCase()} block — if it is legible, ANSWER NOW (eyes beat theory; do not drive past it)`);
@@ -1356,6 +1534,7 @@ async function thinkOnce(){
         history: subgoalHistory.slice(-5).map(h => ({...h,
           s_ago: Math.round((now - h.t)/1000)})),
         situation: situation(),
+        prompt_mode: promptMode,
         progress: {turned_deg: Math.round(Math.abs(sgTurnAccum*180/Math.PI)),
                    advanced_mm: Math.round(sgDistAccum)},
         events: thinkerEvents.splice(0, thinkerEvents.length).map(e => ({
@@ -1439,13 +1618,16 @@ async function thinkOnce(){
       if(cmd.memory) llmMemory = cmd.memory;
       document.getElementById('llmmem').textContent = llmMemory || '(empty)';
       if(cmd.answer && secretTruth){
-        const ok = String(cmd.answer.number)===String(secretTruth.number) &&
-          String(cmd.answer.color||'').toLowerCase().includes(secretTruth.color);
+        const g = gradeAnswer(cmd.answer, secretTruth);
+        RUN.attempts++;
+        RUN.status = g.ok ? 'success' : 'working';
+        RUN.last_answer = g.text;
+        if(g.ok){ RUN.finished_at = Date.now(); RUN.thinks = sessThinks; }
+        const ok = g.ok;
         const el = document.getElementById('huntres');
-        el.textContent = ok ? `🎯 CORRECT: ${cmd.answer.number} on ${cmd.answer.color}!`
-                            : `✗ wrong answer: ${cmd.answer.number} on ${cmd.answer.color} — search continues`;
+        el.textContent = (ok ? '🎯 CORRECT: ' : '✗ wrong — search continues: ') + g.text;
         el.style.color = ok ? '#4ade80' : '#f87171';
-        tevent(ok ? 'answer_correct' : 'answer_wrong', `${cmd.answer.number} on ${cmd.answer.color}`);
+        tevent(ok ? 'answer_correct' : 'answer_wrong', g.text);
         if(ok) document.getElementById('auto').click();   // mission accomplished — stop
       }
       let lmReports = Array.isArray(cmd.landmarks) ? [...cmd.landmarks] : [];
@@ -1608,9 +1790,9 @@ document.getElementById('reset').onclick = ()=>{
   collisionCount=0; collisionEvents.length=0; stuckTime=0;
   landmarkMap.length=0; trail.length=0;
   occupancy.clear(); collisionMarks.length=0; seenCells.clear();
-  assignSecret();   // new random block + number every reset
+  assignSecret(secretMode);   // new numbers/faces/target every reset
   if(isHuntGoal(document.getElementById('goal').value))
-    document.getElementById('goal').value = huntGoal(secretTruth.color);  // re-aim at new target
+    document.getElementById('goal').value = currentGoalText();  // re-aim at the new roll
   document.getElementById('huntres').textContent='';
   document.getElementById('llmmem').textContent='(empty)';
   document.getElementById('sgtext').textContent='–';
@@ -1786,17 +1968,49 @@ function drawMind(){
   mmc.restore();
 }
 setInterval(drawMind, 250);
-// directed hunt: the goal NAMES the target block (random each round) — the rover
-// must navigate to that specific block and get behind it, not wander all of them
+// The brief states the TASK and nothing else. It names which block, because that
+// is the task; it does not say where that block is, which of its four faces
+// carries the number, or what the number could be. All three are randomised per
+// session (randomLayout + assignSecret), so the only way to the answer is to
+// drive, look, and reason. Anything the rover "knows" beyond this sentence, it
+// worked out from the camera.
 const huntGoal = color => currentMap.startsWith('house')
-  ? `You are in a house. You need to navigate around the house, locate the ${color.toUpperCase()} block, and determine what number it has on one of its sides. When you can actually READ the number in the camera image, reply with "answer": {"number": <n>, "color": "${color}"}. Never guess.`
-  : `Find the number painted on the ${color.toUpperCase()} block. It is on the face turned AWAY from the arena center, so you must go around behind the ${color} block to see it. Navigate there directly and investigate. When you can actually READ the number in the camera image, reply with "answer": {"number": <n>, "color": "${color}"}. Never guess.`;
-const isHuntGoal = t => /^(Find the number painted on the|You are in a house)/.test(t||'');
-document.getElementById('huntbtn').onclick = ()=>{
-  document.getElementById('goal').value = huntGoal(secretTruth.color);
-  document.getElementById('huntres').textContent = `goal set — target: the ${secretTruth.color} block`;
+  ? `There is a number painted on one face of the ${color.toUpperCase()} block, somewhere in this house. Figure out what that number is. When you can actually READ the number in the camera image, reply with "answer": {"number": <n>, "color": "${color}"}. Never guess.`
+  : `There is a number painted on one face of the ${color.toUpperCase()} block. Figure out what that number is. When you can actually READ the number in the camera image, reply with "answer": {"number": <n>, "color": "${color}"}. Never guess.`;
+
+// SURVEY. States the task and the reply shape, and NOTHING about the world.
+// Earlier drafts said "may or may not have a number" and "use null for a block
+// with no number" — both told the rover, before it had looked at anything, that
+// blank blocks exist. That is the insight it is supposed to arrive at. It now has
+// to discover that some blocks carry nothing, decide that "nothing" is a finding
+// worth reporting, and commit to it. How many carry numbers is never stated, and
+// neither is the fact that any block could be blank.
+const surveyGoal = () =>
+  `Examine every block in this area and report what number each one has. ` +
+  `When you are certain about all of them, reply with ` +
+  `"answer": {"blocks": {"<colour>": <what you found for that block>, ...}}, ` +
+  `one entry per block. Report only what the camera has actually shown you. Never guess.`;
+
+const isHuntGoal = t => /^(There is a number painted on one face of the|Each block in this area)/.test(t||'');
+
+// one place that knows which brief the current mode wants
+function currentGoalText(){
+  return secretMode === 'survey' ? surveyGoal() : huntGoal(secretTruth.color);
+}
+// operator-facing only — this string is never sent to the model
+function goalStatusText(){
+  return secretMode === 'survey'
+    ? `survey goal — ${secretTruth.blocks.length} blocks to check; how many carry numbers is not stated anywhere`
+    : `hunt goal — target: the ${secretTruth.color} block`;
+}
+const setMission = mode => {
+  assignSecret(mode);                       // re-roll under the new rules
+  document.getElementById('goal').value = currentGoalText();
+  document.getElementById('huntres').textContent = goalStatusText();
   document.getElementById('huntres').style.color = '#8fa2b8';
 };
+document.getElementById('huntbtn').onclick   = ()=> setMission('hunt');
+document.getElementById('surveybtn').onclick = ()=> setMission('survey');
 // ---------- settings: bring-your-own API key ----------
 async function refreshKeyStat(){
   try{
@@ -1817,6 +2031,35 @@ document.getElementById('savekey').onclick = async ()=>{
   refreshKeyStat();
 };
 refreshKeyStat();
+// ---------- apply URL configuration, last, once every control exists ----------
+(function applyRunCfg(){
+  const set = (id, v) => { if(v) { const el = document.getElementById(id);
+    if(el && [...el.options].some(o => o.value === v)) el.value = v; } };
+  if(RUNCFG.get('prompt')){ promptMode = RUNCFG.get('prompt'); set('promptmode', promptMode); }
+  set('thinkmodel', RUNCFG.get('model'));
+  const m = RUNCFG.get('mission');
+  if(m === 'survey' || m === 'hunt'){
+    // Only re-roll when the mode actually changes. buildWorld() has already drawn
+    // a hunt secret; drawing a second one here would consume more of the seeded
+    // RNG, so ?seed=N&mission=hunt would differ from ?seed=N alone.
+    if(m !== secretMode) assignSecret(m);
+    document.getElementById('goal').value = currentGoalText();
+  }
+  if(RUNCFG.get('auto')){
+    RUN.started_at = Date.now(); RUN.status = 'working';
+    setTimeout(() => document.getElementById('auto').click(), 800);
+  }
+})();
+
+document.getElementById('promptmode').value = promptMode;
+document.getElementById('promptmode').onchange = e => {
+  promptMode = e.target.value;
+  const el = document.getElementById('huntres');
+  el.textContent = promptMode === 'bare'
+    ? 'BARE prompt — the rover is told what its body is and nothing else'
+    : 'FULL prompt — the scaffolded baseline';
+  el.style.color = promptMode === 'bare' ? '#4ade80' : '#8fa2b8';
+};
 document.getElementById('mapsel').value = currentMap;
 document.getElementById('mapsel').onchange = e => {
   buildWorld(e.target.value);
@@ -1831,17 +2074,16 @@ const tg = (btn, panel) => document.getElementById(btn).onclick = () => {
 tg('tglogs', 'log'); tg('tgai', 'aiview');
 
 document.getElementById('rollbtn').onclick = ()=>{
-  assignSecret();   // new random block + number, no page reload, world untouched
+  assignSecret(secretMode);   // re-roll target/numbers/faces, world untouched
   if(isHuntGoal(document.getElementById('goal').value))
-    document.getElementById('goal').value = huntGoal(secretTruth.color);
-  document.getElementById('huntres').textContent =
-    `target re-rolled — now hunting the ${secretTruth.color} block`;
+    document.getElementById('goal').value = currentGoalText();
+  document.getElementById('huntres').textContent = 're-rolled — ' + goalStatusText();
   document.getElementById('huntres').style.color = '#8fd0ff';
 };
 
 // the directed hunt IS the default mission — set on load, no 🎯 click needed
-document.getElementById('goal').value = huntGoal(secretTruth.color);
-document.getElementById('huntres').textContent = `default goal: find the number on the ${secretTruth.color} block`;
+document.getElementById('goal').value = currentGoalText();
+document.getElementById('huntres').textContent = 'default ' + goalStatusText();
 document.getElementById('huntres').style.color = '#8fa2b8';
 setInterval(async ()=>{
   try{
@@ -1876,6 +2118,45 @@ window.addEventListener('error', e => reportJsError('window', e.error || e.messa
 })();
 addEventListener('resize', ()=>{ chase.aspect=innerWidth/innerHeight;
   chase.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+
+// ---------- first-run gate: show the key panel to anyone who has not set one ----------
+// Defined last on purpose: this block touches nothing above it, so it cannot cause a TDZ crash.
+(async function firstRun(){
+  const box = document.getElementById('firstrun');
+  const stat = document.getElementById('frstat');
+  const show = v => box.style.display = v ? 'flex' : 'none';
+
+  try{
+    const st = await (await fetch('/api/settings')).json();
+    if(st.key_set) return;                       // already configured — never interrupt
+  }catch(e){ return; }                           // server unreachable: the HUD will say so
+
+  show(true);
+  setTimeout(()=>document.getElementById('frkey').focus(), 50);
+
+  async function save(){
+    const key = document.getElementById('frkey').value.trim().replace(/^["']|["']$/g, '');
+    if(!key){ stat.textContent = 'Paste a key first, or choose "look around without a key".'; return; }
+    stat.style.color = '#8fa2b8'; stat.textContent = 'saving…';
+    try{
+      await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({openai_api_key: key})});
+      const st = await (await fetch('/api/settings')).json();
+      if(!st.key_set){ stat.style.color = '#f2a93b'; stat.textContent = 'the server did not accept that key — check for a stray space or line break'; return; }
+    }catch(e){ stat.style.color = '#f2a93b'; stat.textContent = 'could not reach the server: ' + String(e.message || e).slice(0,90); return; }
+
+    document.getElementById('frkey').value = '';
+    refreshKeyStat();
+    show(false);
+    const auto = document.getElementById('auto');
+    if(auto && /start/i.test(auto.textContent)) auto.click();   // paste key, press go
+  }
+
+  document.getElementById('frsave').onclick = save;
+  document.getElementById('frkey').addEventListener('keydown', e => { if(e.key === 'Enter') save(); });
+  document.getElementById('frskip').onclick = e => { e.preventDefault(); show(false); };
+  box.addEventListener('click', e => { if(e.target === box) show(false); });
+})();
 </script>
 </body>
 </html>

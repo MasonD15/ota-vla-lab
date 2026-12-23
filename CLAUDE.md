@@ -61,7 +61,11 @@ API key: Settings section in UI → `config.json` (gitignored) or `OPENAI_API_KE
 - Multiple sim tabs corrupt session logs (server log is a singleton) — red banner
   warns; keep one tab.
 - gpt-4o refuses agentic prompts in user role — instructions go in system role.
-- gpt-5 family needs `max_completion_tokens` + `reasoning_effort` (see `_mk_body`).
+- gpt-5/gpt-6/o-series need `max_completion_tokens` + `reasoning_effort` (`_mk_body`).
+  `"minimal"` is DEAD (rejected by the whole gpt-5.x line as of 12-23); cheapest
+  tier is now `"none"`, and the astra line starts at `"low"`. Don't hardcode a
+  version table — `_openai_post` reads the supported values out of the 400 and
+  caches what worked in `_EFFORT`.
 - Never commit config.json/usage.json/sessions (gitignored; audit before push).
 - Mason's OpenAI key comes from env here; NEVER hardcode paths to his dotfiles.
 

@@ -6,3 +6,12 @@ projects/*/snapshots/
 projects/*/exports/
 nohup.out
 .DS_Store
+
+# video build artifacts (the mp4 ships on a GitHub Release, not in git)
+video/audio/
+video/frames/
+video/clips/
+video/out/
+video/.render_driver.py
+.venv/
+video/__pycache__/

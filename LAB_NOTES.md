@@ -1,5 +1,299 @@
 # Robotics Lab — Feature & Performance Notebook
 
+## 2026-12-23 — FIRST A/B: bare vs full, 3 seeds, gpt-5.6-luna
+Raw rows in [`docs/ab_2026-12-23.json`](docs/ab_2026-12-23.json). 200s sim-time
+budget per trial, identical worlds per seed.
+
+| seed | arm | result | thinks | sim s | cost | path driven | drive cmds | spin cmds |
+|---|---|---|---|---|---|---|---|---|
+| 1 (red 4) | bare | timeout | 114 | 314 | $0.0651 | **148mm** | 5 | 91 |
+| 1 (red 4) | full | timeout | 114 | 303 | $0.1027 | **1469mm** | 76 | 22 |
+| 2 (red 1) | bare | timeout | 115 | 312 | $0.0678 | **69mm** | 2 | 58 |
+| 2 (red 1) | full | timeout | 114 | 311 | $0.1052 | **526mm** | 37 | 27 |
+| 3 (purple 3) | bare | **success** | 89 | 231 | $0.0495 | 0mm | 0 | 76 |
+| 3 (purple 3) | full | **success** | 41 | 117 | $0.0361 | 0mm | 0 | 40 |
+
+**Accuracy: tied, 1/3 each — and the one both solved was a freebie.** On seed 3
+the purple block's numbered face (+y) happened to be visible from spawn, so both
+arms answered with **zero movement**. That is a reading test, not a navigation
+test. On the two seeds that actually required going somewhere, **both arms failed
+within the budget**. So across 3 seeds neither prompt demonstrated a single
+navigation success.
+
+**The behavioural split is the real result.** Under the bare prompt the rover
+barely moves: 5 and 2 drive commands against 91 and 58 spin commands, 148mm and
+69mm of path across ~114 thinks. Under the full prompt it drives: 76 and 37
+drive commands, 1469mm and 526mm. Bare reaches high angular coverage by
+pirouetting at spawn and never relocates — the exact stuck-scan failure that
+SCAN DISCIPLINE ("when coverage completes without success, relocate, do not
+re-scan") and the STATIONARY mirror were written to prevent, and both are what
+bare drops.
+
+**Completion, where it completed:** full solved seed 3 in 41 thinks / 117s
+against bare's 89 / 231 — better than 2x on both. Cost inverts here, too: bare
+is ~40% cheaper per think, but full needed less than half as many, so the
+successful run was *cheaper* under the full prompt ($0.0361 vs $0.0495). Cheaper
+per call is not cheaper per mission.
+
+**This also reframes the September win.** That run had a brief which said the
+number was on the face turned away from the centre, and a world whose layout
+never changed. With the answer key removed and the world randomised, the same
+class of mission is not being solved in 200s by either prompt.
+
+**Caveats, honestly:** 3 seeds, one model, one time budget, and only one
+non-degenerate world among them (seeds 1 and 2 were unsolved by both, seed 3 was
+solved by both without moving). Nothing here separates the arms on accuracy. It
+separates them on whether the rover is willing to drive, which is a mechanism,
+not an outcome. Next: more seeds, a longer budget, and seeds filtered to exclude
+worlds where the target is readable from spawn.
+
+## 2026-12-23 — Bare prompt becomes the default; seeded worlds; A/B harness
+**Mason's call:** the stripped prompt is what the UI should drive. The old models
+and the hand-holding prompt stay in the repo as comparison arms, but an outdated
+structure should not be the thing you interact with.
+
+**Defaults flipped.** `promptMode` now starts `'bare'`; the server defaults
+`prompt_mode` to bare too, and the planner/driver defaults moved off `gpt-4.1`
+and `gpt-4o-mini` onto `gpt-5.6-luna`. The model dropdown leads with current
+models and marks the 2026-09 ones `legacy`. Nothing was deleted: `THINK_PROMPT`
+(full) and every old model remain selectable, because they are the control.
+
+**Seeded worlds (`?seed=N`).** Block layout, target, face and number now come
+from a seeded mulberry32 instead of `Math.random`. This is what makes the
+comparison real: both arms face the SAME worlds, so a difference is the prompt
+and not the draw. Verified: seed 7 twice → identical layout and identical secret;
+seed 8 → different. URL config added alongside it (`?model= ?prompt= ?mission=
+?map= ?auto=1`), plus `window.RUN` as machine-readable run state.
+
+**`tools/ab_runner.py`** launches headless trials and grades them against the
+ground truth the session log already records.
+
+**Two things that cost real time, worth writing down:**
+1. **`--headless=new` cannot run this sim on macOS.** `CVDisplayLinkCreate
+   WithCGDisplay` fails, so there is no vsync source, `requestAnimationFrame`
+   never fires, and the entire sim loop silently stalls — the page loads, nothing
+   ticks, no session is ever logged. Old headless under `--virtual-time-budget`
+   does work: because every think blocks on a real fetch, virtual time pauses
+   there and the think cadence stays close to real pacing.
+2. **Sessions were landing in the wrong project.** `state.json` is gitignored, so
+   a fresh worktree has none, and `active()` falls back to the first project
+   alphabetically — `NewProject1`, not `rover-v1`. Nothing errors; the logs just
+   appear somewhere you are not looking. The harness now scans `projects/*/
+   sessions/` rather than assuming.
+
+**First full bare-prompt run (seed 1, gpt-5.6-luna, 68 thinks, $0.0389):**
+it reproduced the **stuck-scan failure** the scaffolding was built to fix. The
+blue block sat at (103,1809), near due north of spawn. The rover chose to scan
+clockwise, away from it, and ground from 19% to 67% angular coverage **without
+ever leaving (0,0)**. It even reported "blue block, bearing 35, 1500mm" once and
+did not act on it.
+- Ruled out as a harness artifact first: the logged `scene` text describes the
+  checkerboard floor, the green and red blocks and the striped wall with its
+  orange band, headings advance smoothly, coverage climbs and sonar varies. The
+  camera was rendering; the rover genuinely sat still.
+- The two things that would have caught it are exactly what bare drops: the
+  STATIONARY mirror ("from a fixed spot, nothing new will ever enter view") and
+  SCAN DISCIPLINE's "when coverage completes without success, relocate, do not
+  re-scan".
+- This is one seed and one model, and the rover scanned away from the target,
+  which is partly luck. The A/B across seeds is what settles it.
+
+## 2026-12-23 — BARE PROMPT: does it need the coaching, or just a spec sheet?
+**Mason's question:** why give it a brief at all — drop the situational commentary
+and just tell it about the body it is piloting. THINK_PROMPT was ~2,400 words and
+most of it was advice earned from logged failures against gpt-4.1-class models in
+Aug/Sep: scan discipline, contact-escape recipe, candidate doctrine, opportunism
+override, mission sizing law, plus code-written mirrors (PHANTOM SUSPECT,
+STATIONARY, REPEATING, consecutive-rejection nudges, and a watchdog that parsed
+the goal text for a colour and told it to answer now).
+
+**Built as an A/B, not a replacement.** `THINK_PROMPT_BARE` contains only: what
+the rover is, what its instruments mean, what each action physically does, and
+the reply contract. No strategy, no doctrine, no mirrors, no env description.
+`situation()` is gated too — in bare mode it emits hard physics (contact, stuck,
+closing obstacle, spin, collisions) and none of the interpretation. Selectable in
+the UI; `prompt_mode` and `prompt_chars` go into every think record, so the two
+arms are comparable on the same randomised world. The scaffolded arm stays the
+default, because it is the one the September win was measured on.
+
+**Observed (one synthetic think: blue block ahead at 620mm, number NOT on the
+visible face — the exact situation the scaffolding was built for):**
+
+| model | prompt | cost | latency | action chosen |
+|---|---|---|---|---|
+| gpt-4.1 | full | $0.00079 | 3029ms | *(no action emitted)* |
+| gpt-4.1 | bare | $0.00041 | 1883ms | `move 470` |
+| gpt-5.6-luna | full | $0.00079 | 3280ms | `follow_waypoints` 4-point arc |
+| gpt-5.6-luna | bare | $0.00042 | 2296ms | `turn 90` |
+| gpt-6-luna | full | $0.00074 | 2156ms | `turn 65` |
+| gpt-6-luna | bare | $0.00043 | 2010ms | `turn 25` |
+
+- **Bare roughly halves cost (~47%) and cuts latency**, as expected from dropping
+  ~1,700 words of context per call at 0.3Hz.
+- **But on this probe it degraded the choice.** In bare mode all three models
+  reached for an in-place rotation to see a different face of the block. Turning
+  in place cannot reveal another face — you have to translate around the object.
+  The only reply that actually solved the geometry was luna under the FULL
+  prompt, and the full prompt is the one still carrying "plotting a path is your
+  strongest tool" and the MANDATORY-use-follow_waypoints-for-circling line.
+- gpt-4.1 under the full prompt emitted **no action at all**, for the second time
+  today on this payload. Reproducible, and worth a look on its own.
+- **Caveat that matters:** this is ONE step, not a run. A rover that turns
+  uselessly gets an event saying nothing changed and may well recover on the next
+  think. Single-step probes cannot see recovery, and the whole lesson of this lab
+  is that behaviour over a horizon is not predictable from one reply. The real
+  test is an end-to-end run per arm on the same seed.
+
+**Also fixed en route:** THINK_PROMPT contradicted itself on bearing sign —
+ORIENTATION said "POSITIVE = to your RIGHT" while the LANDMARKS line said
+"positive = left". Design law 5 says right. This is exactly the produce/consume
+sign asymmetry that misplaced every landmark back in September, sitting in the
+prompt the whole time.
+
+## 2026-12-23 — SURVEY MODE: the count is the secret (Mason's design)
+**Mason's framing:** the colour in the brief is a reasonable hint — it names the
+object, which IS the task. What must never be stated is anything the rover could
+otherwise only learn by looking. The sharper version of the test: *"check all the
+blocks and tell me what numbers are on each"*, where some blocks have no number
+at all and **nothing says how many do**. The rover has to explore, and then be
+willing to commit: *red = 5, blue = 2, green = n/a, yellow = n/a, purple = n/a.*
+
+**Added — `assignSecret('survey')`:**
+- k is drawn uniformly from 1..N blocks; those k get a random digit on a random
+  one of their four faces. The other blocks are genuinely blank.
+- **The brief says nothing about the world at all.** Two drafts were killed for
+  leaking: *"some do and some don't"* (leaks that the answer is neither all nor
+  none), then *"each block may or may not have a number"* + *"use null for a block
+  with no number"* — Mason's catch, and the sharper one: both tell the rover,
+  before it has looked at anything, that **blank blocks exist**. That is the
+  insight it is supposed to arrive at. The brief is now only:
+  *"Examine every block in this area and report what number each one has."*
+  plus the reply shape. It has to discover that some blocks carry nothing, work
+  out that "nothing" is a finding worth reporting, and commit to it.
+- Note the residual tilt: "what number each one has" mildly presupposes every
+  block has one. That is the opposite bias from before and is deliberate — it
+  makes the mission an eyes-beat-theory test, where the rover must contradict its
+  own brief once the world disagrees with it. A vaguer "report what you find on
+  each one" would remove the tilt at the cost of saying what we're looking for.
+- Because the model is no longer told how to express "nothing here", the grader
+  accepts whatever it invents: `null`, `"n/a"`, `"none"`, `"no number"`,
+  `"blank"`, `"-"`, `""`, `"not found"`, or omitting the block. Anything
+  containing a digit reads as that digit (so `"number 3 on one side"` parses),
+  anything without one reads as a claim of "no number". The raw string is kept
+  alongside the normalised value so the log shows what it actually said.
+- Answer shape is `{"blocks": {"<colour>": <whatever>, ...}}`. `gradeAnswer()` is
+  **all-or-nothing**: every block must match, blanks included. A block the model
+  never mentions counts as a claim of "no number" — silence is not a way to avoid
+  committing. A wrong report is rejected and the run continues; only a fully
+  correct one stops the mission.
+- Two prompt leaks removed on the way: the answer instruction still referenced
+  *"the hidden-face hint tells you where to SEARCH"* (a hint that no longer
+  exists) and asserted *"There is only one number on the target"* — a world fact
+  that is simply false in survey mode. Replaced with a shape-agnostic rule that
+  defers to whatever the GOAL specifies, plus the one genuinely useful inference
+  guard: having seen one side of something is not evidence about its other sides.
+
+**Observed (400 rolls, headless):** numbered-blocks-per-survey uniform across
+1..5 (85/82/89/83/61), faces even (+x 288, +y 283, -x 305, -y 277), digits 1-9
+even. `secretSigns` held exactly 1 mesh after 400 rolls, so the sign cleanup does
+not leak geometry into the scene. Hunt mode round-trips correctly after the
+refactor (right answer accepted, off-by-one rejected).
+
+**Still open:** survey has not been run end-to-end against a live model yet. The
+interesting failure mode to watch for is a rover that reports a block blank after
+seeing only one of its four sides — the brief warns against exactly that, which
+is itself worth testing, since prose rules are the thing this lab keeps finding
+get ignored.
+
+## 2026-12-23 — The brief was the answer key (Mason's catch) + model refresh
+**Mason's catch:** the hunt brief told the rover where to look — *"It is on the
+face turned AWAY from the arena center, so you must go around behind the X
+block."* Worse, `assignSecret()` **always** placed the sign on the face pointing
+away from the arena centre, so that sentence was not a hint, it was a reliable
+rule. A rover could win by obeying the brief rather than by perceiving. Block
+positions were hardcoded too, so every arena run was the same world.
+
+**Fixed — the only thing the brief now states is the task:**
+1. `randomLayout()` scatters the arena blocks every session (rejection-sampled:
+   ≥900mm from spawn, ≥760mm apart, ≥520mm off the walls). Authored coordinates
+   are now only a fallback.
+2. Which of the four faces carries the number is **random**, not derived from
+   position. The number is random. The target block is random.
+3. The brief is now: *"There is a number painted on one face of the BLUE block.
+   Figure out what that number is."* It names the object, because that IS the
+   task; it says nothing about where the block is, which face, or what the digit
+   could be. `secretTruth` records face + layout so runs stay auditable.
+
+**Second pass (Mason): the top prompt should be as open as possible — knowing
+which tool to use is the planner's job.** Removed from PLAN_PROMPT: the occlusion
+strategy paragraph, the "e.g. plot and drive an arc to its far face" example, and
+the locate→approach→position→verify outline. Removed from THINK_PROMPT: the ORBIT
+RECIPE (4-6 points, 45-60° apart, radius 450-550mm) and the "typical patterns"
+lookup table. Kept, deliberately: hardware facts (fixed camera, 3 ultrasonics),
+the motion inventory with what each motion does, path-validation **mechanics**
+(code checks segments against the rover's own map and reports which point failed
+and where), and the check schema. Affordances stay, decisions go — Design Law 3.
+
+**Observed (synthetic /api/sim/think probe, blue block ahead, number NOT on the
+visible face):**
+- **gpt-5.6-luna composed a correct 4-point orbit arc with no recipe present**,
+  choosing its own radius and spacing and using per-point `face`/`look_s`. This
+  is the capability the ORBIT RECIPE existed to supply.
+- gpt-4.1 on the identical payload emitted **no action at all** — it narrated
+  "turning right to view another face" and stopped. One probe, not a result, but
+  the ordering is suggestive: the scaffolding we needed in September may be what
+  a newer model now supplies for itself.
+- Planners for both models stopped presupposing a hidden face: step 3 became
+  "until a numbered face is visible" rather than "orbit to the far face". That
+  presupposition was wrong half the time the moment the face became random.
+- **Regression risk, deliberately taken:** the occlusion paragraph was added to
+  fix stuck-scan in the house, and the ORBIT RECIPE to fix never-finished arcs.
+  Both are now gone. If the house regresses, that is the measurement, not a bug.
+
+**Model refresh:** `reasoning_effort: "minimal"` is now rejected by the entire
+gpt-5.x line, so the old `gpt-5-mini` dropdown entry had been dead for a while
+(and that model id no longer exists). `_mk_body` now covers gpt-5/gpt-6/o-series,
+defaults to `"none"`, and `_openai_post` does one self-healing retry: it reads
+the supported tiers out of the 400 and caches what worked. Measured on 5 synthetic
+POV frames (digit + 4-point arc, 5/5 for all three): gpt-6-luna 1.09s median,
+gpt-4.1 1.14s, **gpt-5.6-luna 1.50s**. The bench saturates on accuracy — it does
+not separate them, and notably luna was *slower* than 4.1 here.
+
+## 2026-12-23 — Onboarding: first-run key gate, QUICKSTART, explainer video
+**Added:**
+1. **First-run gate in `sim.html`** — if `/api/settings` reports no key, a "Start
+   here" overlay takes the page: one password field, `Save key & start autopilot`
+   (which saves, re-reads `/api/settings` to confirm the server took it, then
+   clicks `#auto`), a link to where keys come from, the two-cent cost line, and a
+   "look around without a key" escape. Defined as the **last** block in the script
+   so it can never cause a TDZ crash; verified both branches headless (no key →
+   `display:flex`; key set → untouched `display:none`, `keystat` green).
+2. **`QUICKSTART.md`** — clone → run → paste → go, plus what a healthy first
+   minute looks like, which world to start in, measured costs, and a
+   troubleshooting table (port in use, 401, insufficient_quota, model access,
+   two-tab log corruption).
+3. **`video/` — a 5-minute explainer**, built from `replay_win.json`: a verbatim
+   export of session 20260903-083316 (NOTABLE_MOMENTS #2). The run segments are
+   not animation, they are the logged poses, landmark estimates, plotted
+   waypoints, pre-flight rejection coordinates and spoken lines, redrawn.
+   `render.py` (Pillow) + `build_video.py` (OpenAI TTS → frames → ffmpeg).
+
+**Observed:**
+- The log carries enough to reconstruct a run faithfully *because* every layer
+  already wrote its reasons down. Replay needed no new instrumentation — the
+  same records we review failures with are a rendering source. Worth keeping in
+  mind before adding any "demo mode": the logs already are one.
+- Watching the replay end to end makes the orbit phase legible in a way the live
+  UI does not: 7 of the 8 pre-flight rejections land on just two spots — four at
+  ~(810,-725) and three at ~(1280,-1002), with one outlier at (850,-1063). The
+  rover was not generating 8 different bad ideas; it re-proposed the same two
+  illegal cuts past the block, which is a re-plot *diversity* problem, not a
+  path-quality one. Candidate fix for the house frontier: feed the last rejection
+  point back into the next think so it stops rediscovering it.
+- Repo traffic to date: 0 page views in GitHub's 14-day window, 6 clones from 6
+  uniques, no referrers. Clones with zero views is the signature of automated
+  crawlers, not readers. The repo has no topics set, which is most of why.
+
 ## 2026-09-03 — The couch trap + AMBIGUITY MODE (Mason's design)
 **Session 091747:** rover labeled the slate-blue COUCH "blue block", occ-snap glued
 the label onto doorway WALL geometry, and it spent 10 thinks trying to orbit a

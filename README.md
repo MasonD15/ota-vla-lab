@@ -6,7 +6,17 @@ Real VLA models — the neural nets that drive research robots — are trained e
 
 The answer turned out to be: surprisingly far — if you're willing to learn, from logged evidence, exactly where language models end and control code must begin.
 
+> **New here?** [**QUICKSTART.md**](QUICKSTART.md) gets you from `git clone` to a rover hunting a number in about three minutes. Paste your own OpenAI key into the panel that greets you, press **▶ Start autopilot**, and watch it think. A full two-minute hunt costs about two cents.
+
 ![](docs/screenshot.png)
+
+## Watch it work — 5 minute explainer
+
+[![Play the explainer](docs/explainer_poster.png)](docs/ota_vla_lab_explainer.mp4)
+
+**[▶ ota_vla_lab_explainer.mp4](docs/ota_vla_lab_explainer.mp4)** (5:00, 7.5 MB, [subtitles](docs/ota_vla_lab_explainer.srt)) — what the project is, what the model is actually handed, what the four layers do, and the lessons that came out of it.
+
+The middle two minutes are a **replay of the winning run, redrawn from its own log** ([session `20260903-083316`](NOTABLE_MOMENTS.md)): the real poses, the landmark positions *as the model estimated them*, every arc it plotted, every pre-flight rejection marked where code named it, and the sentence it actually said at each moment. Nothing is staged — the build tooling and the exported log are in [`video/`](video/).
 
 ## What it is
 
@@ -28,13 +38,17 @@ Everything the model believes is visible live: its scene narration (👁 observe
 Requirements: Python 3.9+, a modern browser, an OpenAI API key. No pip installs.
 
 ```bash
+git clone https://github.com/MasonD15/ota-vla-lab.git
+cd ota-vla-lab
 python3 server.py
 # open http://127.0.0.1:8321/sim.html
 ```
 
-1. Open **🔑 Settings** in the left panel and paste your OpenAI API key (stored in a local, gitignored `config.json`)
-2. The default goal is already a hunt — press **▶ Start autopilot**
+1. With no key configured, a **Start here** panel greets you on first load — paste your OpenAI key and press **Save key & start autopilot**. (Or use **🔑 Settings** in the left panel at any time; the key is stored in a local, gitignored `config.json` and sent only to `api.openai.com`.)
+2. The default goal is already a hunt — if you dismissed the panel, press **▶ Start autopilot**
 3. Watch it scan, label, plot, navigate, and (sometimes) read the answer
+
+**→ [`QUICKSTART.md`](QUICKSTART.md)** has the step-by-step version: where to get a key, what a healthy first minute looks like, which world to start in, and a troubleshooting table.
 
 Typical cost: **$0.05–0.15 per 10-minute session** (gpt-4.1 thinker at ~$0.0003–0.0005/thought). A live token/cost meter runs in the UI. There's also a **Strategy Arena** (`/arena.html`) that runs 10 chambers with 10 different search strategies simultaneously, and a design view (`/`) with STL viewing and an OpenSCAD → STEP pipeline (optional; needs OpenSCAD/FreeCAD).
 
